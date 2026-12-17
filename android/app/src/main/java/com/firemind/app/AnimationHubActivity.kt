@@ -59,7 +59,7 @@ private fun AnimationHubScreen(
             Text("FIREMIND • CREATIVE STUDIO", color = Color(0xFF48D9CB), fontSize = 11.sp)
             Text("Animation Studio", color = Color.White, fontSize = 25.sp)
             Text(
-                "FireMotion — бесплатная 3D-студия. Ты описываешь ролик один раз, а собственный сервер FireMind создаёт сцену в Blender и рендерит MP4. Платные API и другие устройства не используются.",
+                "FireMotion — серверная 3D-студия. SprongMotion создаёт движения персонажей на CPU сервера, Blender подгоняет движения под риг и рендерит ролик. Веса моделей не скачиваются на телефон. Blockbench остаётся редактором моделей в Android-приложении.",
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
             Button(onClick = onOpenFireMotion, modifier = Modifier.fillMaxWidth()) {
@@ -69,7 +69,7 @@ private fun AnimationHubScreen(
                 Text("Открыть Blockbench — 3D-редактор")
             }
             Text(
-                "FireMotion создаёт оригинального стилизованного персонажа, студийную сцену, освещение, движение камеры и анимацию. Можно скачать MP4 или ZIP с редактируемым Blender-проектом. Сложная мимика, речь и индивидуальные персонажи пока не поддерживаются.",
+                "В ZIP входят MP4, полный редактируемый Blender-проект и статическая модель персонажа OBJ/MTL для Blockbench. Движения генерирует компактная модель SprongMotion (22 сустава, без пальцев); при её недоступности используется процедурная анимация. Blockbench-версия редактирует внешний вид модели, а полный риг и анимация остаются в Blender.",
                 color = Color(0xFFADB8CA), fontSize = 12.sp
             )
         }

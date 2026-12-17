@@ -8,6 +8,7 @@ the FireMind server. This remains procedural 3D, not generative video AI.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -20,6 +21,9 @@ from typing import Any
 
 from safety_pipeline import inspect_generation_prompt
 from firemotion_story import build_storyboard, MAX_SCRIPT_CHARS
+from sprongmotion import model_status as sprongmotion_model_status, prepare_motion_bvh
+
+LOGGER = logging.getLogger(__name__)
 
 MAX_PROMPT_CHARS = MAX_SCRIPT_CHARS
 MAX_OUTPUT_BYTES = 4 * 1024 * 1024 * 1024
@@ -96,17 +100,21 @@ def _resolve_binary(env_name: str, candidates: tuple[str, ...]) -> str | None:
 def renderer_status() -> dict[str, Any]:
     blender = _resolve_binary("FIREMIND_BLENDER_BIN", ("blender",))
     ffprobe = _resolve_binary("FIREMIND_FFPROBE_BIN", ("ffprobe",))
+    motion_model = sprongmotion_model_status()
     return {
         "configured": bool(blender and ffprobe),
-        "engine": "Blender Eevee procedural 3D renderer",
+        "engine": "Blender Eevee with optional SprongMotion CPU motion generation",
         "blender_available": bool(blender),
         "ffprobe_available": bool(ffprobe),
+        "motion_model": motion_model,
         "paid_providers": False,
         "external_inference": False,
+        "models_download_to_phone": False,
         "formats": ["mp4", "project-zip"],
         "note": (
-            "Self-hosted procedural 3D story renderer with an original rigged mascot, "
-            "scripted shot cuts, scene dressing, camera framing and dialogue captions. Not a generative AI model."
+            "Self-hosted Blender renders the scene. When its CPU runtime is installed, "
+            "SprongMotion generates body-motion BVH on the server; otherwise FireMotion "
+            "uses the built-in procedural motion fallback. Model weights stay on the server."
         ),
     }
 
@@ -185,7 +193,7 @@ _BLENDER_SCRIPT = r'''import bpy, json, math, os, sys
 from mathutils import Vector
 
 args = sys.argv[sys.argv.index("--") + 1:]
-config_path, output_path, blend_path = args[:3]
+config_path, output_path, blend_path, blockbench_obj_path = args[:4]
 with open(config_path, "r", encoding="utf-8") as handle:
     cfg = json.load(handle)
 
@@ -280,6 +288,7 @@ def sphere(name, location, scale, mat, bone=None, segments=32, rings=20):
     if not VOXEL_STYLE:
         smooth(obj)
     if bone:
+        obj["firemotion_character_mesh"] = True
         group = obj.vertex_groups.new(name=bone)
         group.add(list(range(len(obj.data.vertices))), 1.0, "REPLACE")
         mod = obj.modifiers.new("Rig deformation", "ARMATURE")
@@ -846,6 +855,122 @@ for shot in shots:
                 for point in curve.keyframe_points:
                     point.interpolation = "CONSTANT"
 
+
+# Optional AI motion: a trusted, server-generated BVH is retargeted to the
+# FireMotion rig. If import or retargeting fails, the established procedural
+# animation below remains the fallback.
+sprongmotion_enabled = False
+sprongmotion_cfg = cfg.get("sprongmotion")
+if isinstance(sprongmotion_cfg, dict):
+    try:
+        import addon_utils
+        addon_utils.enable("io_anim_bvh", default_set=False)
+        previous_names = {obj.name for obj in bpy.context.scene.objects}
+        import_result = bpy.ops.import_anim.bvh(
+            filepath=sprongmotion_cfg["bvh_path"],
+            target="ARMATURE",
+            global_scale=0.01,
+            frame_start=1,
+            use_fps_scale=False,
+            update_scene_fps=False,
+            update_scene_duration=False,
+            rotate_mode="QUATERNION",
+            axis_forward="Z",
+            axis_up="Y",
+        )
+        if "FINISHED" not in import_result:
+            raise RuntimeError("Blender BVH importer did not finish")
+        imported_armatures = [
+            obj for obj in bpy.context.scene.objects
+            if obj.type == "ARMATURE" and obj.name not in previous_names and obj != rig
+        ]
+        if not imported_armatures:
+            raise RuntimeError("The generated BVH did not contain an armature")
+        source_rig = imported_armatures[-1]
+        source_names = set(source_rig.pose.bones.keys())
+        target_map = (
+            ("pelvis", "root"),
+            ("l_hip", "upper_leg.L"),
+            ("l_knee", "lower_leg.L"),
+            ("r_hip", "upper_leg.R"),
+            ("r_knee", "lower_leg.R"),
+            ("spine3", "spine"),
+            ("head", "head"),
+            ("l_shoulder", "upper_arm.L"),
+            ("l_elbow", "lower_arm.L"),
+            ("r_shoulder", "upper_arm.R"),
+            ("r_elbow", "lower_arm.R"),
+        )
+        if any(source_name not in source_names for source_name, _ in target_map):
+            raise RuntimeError("The BVH skeleton does not match the expected 22-joint model")
+        source_starts = [int(value) for value in sprongmotion_cfg["block_start_frames"]]
+        if len(source_starts) != len(shots) + 1:
+            raise RuntimeError("The BVH block map does not match the screenplay")
+        for _, target_name in target_map:
+            rig.pose.bones[target_name].rotation_mode = "QUATERNION"
+
+        retargeted_frames = 0
+        for shot_index, shot in enumerate(shots):
+            source_start = source_starts[shot_index] + 1
+            source_end = source_starts[shot_index + 1]
+            target_start = max(1, int(round(float(shot["start_seconds"]) * FPS)) + 1)
+            target_end = min(
+                scene.frame_end,
+                max(target_start, int(round(float(shot["end_seconds"]) * FPS))),
+            )
+            if source_end < source_start or target_end < target_start:
+                raise RuntimeError("A generated motion block has an invalid frame range")
+            for target_frame in range(target_start, target_end + 1):
+                fraction = (
+                    0.0 if target_end == target_start else
+                    (target_frame - target_start) / (target_end - target_start)
+                )
+                source_frame = int(round(source_start + fraction * (source_end - source_start)))
+                scene.frame_set(source_frame)
+                bpy.context.view_layer.update()
+                source_matrices = {
+                    source_name: source_rig.pose.bones[source_name].matrix.copy()
+                    for source_name, _ in target_map
+                }
+                source_rest = {
+                    source_name: source_rig.data.bones[source_name].matrix_local.copy()
+                    for source_name, _ in target_map
+                }
+                scene.frame_set(target_frame)
+                for source_name, target_name in target_map:
+                    source_delta = source_matrices[source_name] @ source_rest[source_name].inverted()
+                    if source_name == "pelvis":
+                        source_delta.translation *= 0.45
+                    target_bone = rig.pose.bones[target_name]
+                    target_bone.matrix = source_delta @ target_bone.bone.matrix_local
+                bpy.context.view_layer.update()
+                for _, target_name in target_map:
+                    target_bone = rig.pose.bones[target_name]
+                    target_bone.keyframe_insert(
+                        data_path="location", frame=target_frame, group="SprongMotion CPU"
+                    )
+                    target_bone.keyframe_insert(
+                        data_path="rotation_quaternion", frame=target_frame,
+                        group="SprongMotion CPU"
+                    )
+                retargeted_frames += 1
+
+        if retargeted_frames < len(shots):
+            raise RuntimeError("Too few motion frames were retargeted")
+        bpy.data.objects.remove(source_rig, do_unlink=True)
+        scene.frame_set(1)
+        sprongmotion_enabled = True
+        print("[FireMotion] SprongMotion motion successfully retargeted to the FireMotion rig")
+    except Exception as exc:
+        try:
+            rig.animation_data_clear()
+            for pose_bone in rig.pose.bones:
+                pose_bone.rotation_mode = "XYZ"
+        except Exception:
+            pass
+        sprongmotion_enabled = False
+        print("[FireMotion] SprongMotion retarget fallback:", str(exc)[:240])
+
 # Animation follows each screenplay beat, not one global repeated gesture.
 root = rig.pose.bones["root"]
 spine = rig.pose.bones["spine"]
@@ -857,7 +982,7 @@ fore_r = rig.pose.bones["lower_arm.R"]
 leg_l = rig.pose.bones["upper_leg.L"]
 leg_r = rig.pose.bones["upper_leg.R"]
 for pose_bone in (root, spine, head, arm_l, arm_r, fore_l, fore_r, leg_l, leg_r):
-    pose_bone.rotation_mode = "XYZ"
+    pose_bone.rotation_mode = "QUATERNION" if sprongmotion_enabled else "XYZ"
 
 duration = cfg["duration"]
 shot_index = 0
@@ -877,106 +1002,107 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
         "climb": 1.1, "hide": 2.0, "sit": 3.2, "fall": 1.4, "sneak": 2.2,
     }.get(action, 3.0)
     phase = (segment_time / cycle_seconds) * math.tau
-    bounce = 0.035 * math.sin(phase * 2.0)
-    jump_duration = max(0.7, min(segment_duration, 1.15))
-    jump_progress = min(1.0, segment_time / jump_duration)
-    if action == "jump":
-        # One readable anticipation-to-landing arc; it does not loop into repeated hops.
-        bounce += 0.62 * 4.0 * jump_progress * (1.0 - jump_progress)
-    travel_progress = min(1.0, max(0.0, segment_time / max(0.1, segment_duration)))
-    travel_x = (travel_progress - 0.5) * (0.58 if action in ("walk", "run") else 0.24 if action == "climb" else 0.22 if action == "sneak" else 0.0)
-    crouch = -0.22 if action in ("hide", "sneak", "sit", "collect") else -0.28 if action == "fall" else 0.0
-    root.location = (travel_x, 0, bounce + crouch)
-    root.rotation_euler = (0.0, 0.0, 0.0)
-    if action == "fall":
-        fall_progress = min(1.0, segment_time / max(0.5, min(segment_duration, 1.0)))
-        root.rotation_euler = (0.18 * fall_progress, 0.0, 0.62 * fall_progress)
-    spine.rotation_euler = (0.025 * math.sin(phase), 0, 0.035 * math.sin(phase))
-    head.rotation_euler = (0.025 * math.sin(phase * 1.3), 0, 0.025 * math.sin(phase * 0.7))
+    if not sprongmotion_enabled:
+        bounce = 0.035 * math.sin(phase * 2.0)
+        jump_duration = max(0.7, min(segment_duration, 1.15))
+        jump_progress = min(1.0, segment_time / jump_duration)
+        if action == "jump":
+            # One readable anticipation-to-landing arc; it does not loop into repeated hops.
+            bounce += 0.62 * 4.0 * jump_progress * (1.0 - jump_progress)
+        travel_progress = min(1.0, max(0.0, segment_time / max(0.1, segment_duration)))
+        travel_x = (travel_progress - 0.5) * (0.58 if action in ("walk", "run") else 0.24 if action == "climb" else 0.22 if action == "sneak" else 0.0)
+        crouch = -0.22 if action in ("hide", "sneak", "sit", "collect") else -0.28 if action == "fall" else 0.0
+        root.location = (travel_x, 0, bounce + crouch)
+        root.rotation_euler = (0.0, 0.0, 0.0)
+        if action == "fall":
+            fall_progress = min(1.0, segment_time / max(0.5, min(segment_duration, 1.0)))
+            root.rotation_euler = (0.18 * fall_progress, 0.0, 0.62 * fall_progress)
+        spine.rotation_euler = (0.025 * math.sin(phase), 0, 0.035 * math.sin(phase))
+        head.rotation_euler = (0.025 * math.sin(phase * 1.3), 0, 0.025 * math.sin(phase * 0.7))
 
-    wave_envelope = max(0.0, min(1.0, segment_time / 0.25, (segment_duration - segment_time) / 0.25))
-    walk = (0.52 if action == "run" else 0.09 if action == "sneak" else 0.28) * math.sin(phase * 2.0)
-    arm_l.rotation_euler = (0.04 * math.sin(phase), 0, 0.02)
-    arm_r.rotation_euler = (0.04 * math.sin(phase), 0, 0.02)
-    fore_l.rotation_euler = (0, 0, 0.0)
-    fore_r.rotation_euler = (0, 0, 0.0)
-    leg_l.rotation_euler = (walk if action in ("walk", "run", "dance") else 0.025 * math.sin(phase), 0, 0)
-    leg_r.rotation_euler = (-walk if action in ("walk", "run", "dance") else -0.025 * math.sin(phase), 0, 0)
+        wave_envelope = max(0.0, min(1.0, segment_time / 0.25, (segment_duration - segment_time) / 0.25))
+        walk = (0.52 if action == "run" else 0.09 if action == "sneak" else 0.28) * math.sin(phase * 2.0)
+        arm_l.rotation_euler = (0.04 * math.sin(phase), 0, 0.02)
+        arm_r.rotation_euler = (0.04 * math.sin(phase), 0, 0.02)
+        fore_l.rotation_euler = (0, 0, 0.0)
+        fore_r.rotation_euler = (0, 0, 0.0)
+        leg_l.rotation_euler = (walk if action in ("walk", "run", "dance") else 0.025 * math.sin(phase), 0, 0)
+        leg_r.rotation_euler = (-walk if action in ("walk", "run", "dance") else -0.025 * math.sin(phase), 0, 0)
 
-    if action == "wave":
-        arm_r.rotation_euler = (0.0, -0.45 - 0.25 * math.sin(phase * 3.0) * wave_envelope, -0.18)
-        fore_r.rotation_euler = (0.0, 0.0, 0.30 * math.sin(phase * 3.0) * wave_envelope)
-    elif action == "present":
-        arm_r.rotation_euler = (0.0, -0.18 - 0.12 * math.sin(phase), -0.25)
-        fore_r.rotation_euler = (0.0, 0.0, 0.22 + 0.08 * math.sin(phase))
-    elif action == "dance":
-        arm_l.rotation_euler = (0.0, -0.25 - 0.28 * math.sin(phase * 2.0), 0.2)
-        arm_r.rotation_euler = (0.0, -0.25 + 0.28 * math.sin(phase * 2.0), -0.2)
-        fore_l.rotation_euler = (0.0, 0.1 * math.sin(phase * 2.0), 0.18)
-        fore_r.rotation_euler = (0.0, -0.1 * math.sin(phase * 2.0), -0.18)
-    elif action in ("walk", "run", "sneak"):
-        arm_swing = 0.18 if action == "walk" else 0.34 if action == "run" else 0.08
-        forearm_swing = 0.06 if action == "walk" else 0.14 if action == "run" else 0.025
-        arm_l.rotation_euler = (0.0, arm_swing * math.sin(phase * 2.0), 0.05)
-        arm_r.rotation_euler = (0.0, -arm_swing * math.sin(phase * 2.0), -0.05)
-        fore_l.rotation_euler = (0.0, 0.0, forearm_swing * max(0.0, math.sin(phase * 2.0)))
-        fore_r.rotation_euler = (0.0, 0.0, -forearm_swing * max(0.0, -math.sin(phase * 2.0)))
-        if action == "sneak":
-            spine.rotation_euler = (0.08, 0, 0.0)
-    elif action == "nod":
-        head.rotation_euler = (0.12 * math.sin(phase * 2.0), 0, 0)
-    elif action == "turn":
-        head.rotation_euler = (0.04 * math.sin(phase), 0, 0.55 * math.sin(phase))
-        spine.rotation_euler = (0, 0, 0.22 * math.sin(phase))
-    elif action == "clap":
-        arm_l.rotation_euler = (0.0, -0.22, 0.12 * math.sin(phase))
-        arm_r.rotation_euler = (0.0, -0.22, -0.12 * math.sin(phase))
-        fore_l.rotation_euler = (0.0, 0, -0.35 - 0.18 * abs(math.sin(phase * 2)))
-        fore_r.rotation_euler = (0.0, 0, 0.35 + 0.18 * abs(math.sin(phase * 2)))
-    elif action == "jump":
-        anticipation = max(0.0, 1.0 - min(1.0, segment_time / 0.22))
-        arm_l.rotation_euler = (0.0, -0.48 - 0.10 * anticipation, 0.18)
-        arm_r.rotation_euler = (0.0, -0.48 - 0.10 * anticipation, -0.18)
-    elif action == "fall":
-        arm_l.rotation_euler = (0.0, -0.58, 0.42)
-        arm_r.rotation_euler = (0.0, -0.52, -0.44)
-        fore_l.rotation_euler = (0.0, 0.0, 0.18)
-        fore_r.rotation_euler = (0.0, 0.0, -0.18)
-    elif action == "point":
-        arm_r.rotation_euler = (0.0, -0.32, -0.18)
-        fore_r.rotation_euler = (0.0, 0.0, 0.72 + 0.08 * math.sin(phase))
-    elif action == "react":
-        arm_l.rotation_euler = (0.0, -0.52, 0.42)
-        arm_r.rotation_euler = (0.0, -0.52, -0.42)
-        head.rotation_euler = (0.16 * math.sin(phase), 0, 0.10 * math.sin(phase * 1.2))
-    elif action == "look":
-        head.rotation_euler = (0.04 * math.sin(phase), 0, 0.50 * math.sin(phase))
-    elif action == "open":
-        spine.rotation_euler = (0.08, 0, 0.10 * math.sin(phase))
-        arm_r.rotation_euler = (0.0, -0.45, -0.20)
-        fore_r.rotation_euler = (0.0, 0.0, 0.62 + 0.08 * math.sin(phase))
-    elif action in ("activate", "inspect"):
-        head.rotation_euler = (0.08 * math.sin(phase), 0, -0.22)
-        arm_r.rotation_euler = (0.0, -0.38, -0.18)
-        fore_r.rotation_euler = (0.0, 0.0, 0.52 + 0.06 * math.sin(phase))
-    elif action == "collect":
-        spine.rotation_euler = (0.24, 0, 0)
-        arm_r.rotation_euler = (0.0, -0.12, -0.42)
-        fore_r.rotation_euler = (0.0, 0.0, 0.46)
-    elif action == "climb":
-        arm_l.rotation_euler = (0.0, -0.54 + 0.20 * math.sin(phase), 0.18)
-        arm_r.rotation_euler = (0.0, -0.54 - 0.20 * math.sin(phase), -0.18)
-        leg_l.rotation_euler = (0.30 * math.sin(phase * 2.0), 0, 0)
-        leg_r.rotation_euler = (-0.30 * math.sin(phase * 2.0), 0, 0)
-    elif action == "hide":
-        spine.rotation_euler = (-0.18, 0, 0)
-        head.rotation_euler = (0.04 * math.sin(phase), 0, 0.18 * math.sin(phase))
-        arm_l.rotation_euler = (0.0, -0.36, 0.25)
-        arm_r.rotation_euler = (0.0, -0.36, -0.25)
-    elif action == "sit":
-        leg_l.rotation_euler = (0.70, 0, 0)
-        leg_r.rotation_euler = (0.70, 0, 0)
-        spine.rotation_euler = (0.06, 0, 0)
+        if action == "wave":
+            arm_r.rotation_euler = (0.0, -0.45 - 0.25 * math.sin(phase * 3.0) * wave_envelope, -0.18)
+            fore_r.rotation_euler = (0.0, 0.0, 0.30 * math.sin(phase * 3.0) * wave_envelope)
+        elif action == "present":
+            arm_r.rotation_euler = (0.0, -0.18 - 0.12 * math.sin(phase), -0.25)
+            fore_r.rotation_euler = (0.0, 0.0, 0.22 + 0.08 * math.sin(phase))
+        elif action == "dance":
+            arm_l.rotation_euler = (0.0, -0.25 - 0.28 * math.sin(phase * 2.0), 0.2)
+            arm_r.rotation_euler = (0.0, -0.25 + 0.28 * math.sin(phase * 2.0), -0.2)
+            fore_l.rotation_euler = (0.0, 0.1 * math.sin(phase * 2.0), 0.18)
+            fore_r.rotation_euler = (0.0, -0.1 * math.sin(phase * 2.0), -0.18)
+        elif action in ("walk", "run", "sneak"):
+            arm_swing = 0.18 if action == "walk" else 0.34 if action == "run" else 0.08
+            forearm_swing = 0.06 if action == "walk" else 0.14 if action == "run" else 0.025
+            arm_l.rotation_euler = (0.0, arm_swing * math.sin(phase * 2.0), 0.05)
+            arm_r.rotation_euler = (0.0, -arm_swing * math.sin(phase * 2.0), -0.05)
+            fore_l.rotation_euler = (0.0, 0.0, forearm_swing * max(0.0, math.sin(phase * 2.0)))
+            fore_r.rotation_euler = (0.0, 0.0, -forearm_swing * max(0.0, -math.sin(phase * 2.0)))
+            if action == "sneak":
+                spine.rotation_euler = (0.08, 0, 0.0)
+        elif action == "nod":
+            head.rotation_euler = (0.12 * math.sin(phase * 2.0), 0, 0)
+        elif action == "turn":
+            head.rotation_euler = (0.04 * math.sin(phase), 0, 0.55 * math.sin(phase))
+            spine.rotation_euler = (0, 0, 0.22 * math.sin(phase))
+        elif action == "clap":
+            arm_l.rotation_euler = (0.0, -0.22, 0.12 * math.sin(phase))
+            arm_r.rotation_euler = (0.0, -0.22, -0.12 * math.sin(phase))
+            fore_l.rotation_euler = (0.0, 0, -0.35 - 0.18 * abs(math.sin(phase * 2)))
+            fore_r.rotation_euler = (0.0, 0, 0.35 + 0.18 * abs(math.sin(phase * 2)))
+        elif action == "jump":
+            anticipation = max(0.0, 1.0 - min(1.0, segment_time / 0.22))
+            arm_l.rotation_euler = (0.0, -0.48 - 0.10 * anticipation, 0.18)
+            arm_r.rotation_euler = (0.0, -0.48 - 0.10 * anticipation, -0.18)
+        elif action == "fall":
+            arm_l.rotation_euler = (0.0, -0.58, 0.42)
+            arm_r.rotation_euler = (0.0, -0.52, -0.44)
+            fore_l.rotation_euler = (0.0, 0.0, 0.18)
+            fore_r.rotation_euler = (0.0, 0.0, -0.18)
+        elif action == "point":
+            arm_r.rotation_euler = (0.0, -0.32, -0.18)
+            fore_r.rotation_euler = (0.0, 0.0, 0.72 + 0.08 * math.sin(phase))
+        elif action == "react":
+            arm_l.rotation_euler = (0.0, -0.52, 0.42)
+            arm_r.rotation_euler = (0.0, -0.52, -0.42)
+            head.rotation_euler = (0.16 * math.sin(phase), 0, 0.10 * math.sin(phase * 1.2))
+        elif action == "look":
+            head.rotation_euler = (0.04 * math.sin(phase), 0, 0.50 * math.sin(phase))
+        elif action == "open":
+            spine.rotation_euler = (0.08, 0, 0.10 * math.sin(phase))
+            arm_r.rotation_euler = (0.0, -0.45, -0.20)
+            fore_r.rotation_euler = (0.0, 0.0, 0.62 + 0.08 * math.sin(phase))
+        elif action in ("activate", "inspect"):
+            head.rotation_euler = (0.08 * math.sin(phase), 0, -0.22)
+            arm_r.rotation_euler = (0.0, -0.38, -0.18)
+            fore_r.rotation_euler = (0.0, 0.0, 0.52 + 0.06 * math.sin(phase))
+        elif action == "collect":
+            spine.rotation_euler = (0.24, 0, 0)
+            arm_r.rotation_euler = (0.0, -0.12, -0.42)
+            fore_r.rotation_euler = (0.0, 0.0, 0.46)
+        elif action == "climb":
+            arm_l.rotation_euler = (0.0, -0.54 + 0.20 * math.sin(phase), 0.18)
+            arm_r.rotation_euler = (0.0, -0.54 - 0.20 * math.sin(phase), -0.18)
+            leg_l.rotation_euler = (0.30 * math.sin(phase * 2.0), 0, 0)
+            leg_r.rotation_euler = (-0.30 * math.sin(phase * 2.0), 0, 0)
+        elif action == "hide":
+            spine.rotation_euler = (-0.18, 0, 0)
+            head.rotation_euler = (0.04 * math.sin(phase), 0, 0.18 * math.sin(phase))
+            arm_l.rotation_euler = (0.0, -0.36, 0.25)
+            arm_r.rotation_euler = (0.0, -0.36, -0.25)
+        elif action == "sit":
+            leg_l.rotation_euler = (0.70, 0, 0)
+            leg_r.rotation_euler = (0.70, 0, 0)
+            spine.rotation_euler = (0.06, 0, 0)
     # Procedural facial performance: periodic blinks plus shot-specific expression.
     blink_period = FPS * 3
     blink_phase = frame % blink_period
@@ -1005,10 +1131,11 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
         mouth.scale.z = (1.35 if expression == "surprised" else 0.30) + 0.05 * math.sin(phase * 2.0)
     mouth.keyframe_insert(data_path="scale", frame=frame)
 
-    for pose_bone in (root, spine, head, arm_l, arm_r, fore_l, fore_r, leg_l, leg_r):
-        pose_bone.keyframe_insert(data_path="location" if pose_bone.name == "root" else "rotation_euler", frame=frame)
-        if pose_bone.name == "root":
-            pose_bone.keyframe_insert(data_path="rotation_euler", frame=frame)
+    if not sprongmotion_enabled:
+        for pose_bone in (root, spine, head, arm_l, arm_r, fore_l, fore_r, leg_l, leg_r):
+            pose_bone.keyframe_insert(data_path="location" if pose_bone.name == "root" else "rotation_euler", frame=frame)
+            if pose_bone.name == "root":
+                pose_bone.keyframe_insert(data_path="rotation_euler", frame=frame)
 
 # Add a second original character for dialogue-driven two-person scenes.
 # The clone reuses the vetted rig/action, but has its own mesh data, materials and placement.
@@ -1140,7 +1267,7 @@ if companion_rig is not None:
                 data_path="location" if pose_bone.name == "root" else "rotation_euler",
                 frame=frame,
             )
-        if primary_is_listening:
+        if primary_is_listening and not sprongmotion_enabled:
             # The first actor listens while the second character owns the line.
             head.rotation_euler = (0.018 * math.sin(beat_phase), 0.0, -0.18)
             spine.rotation_euler = (0.0, 0.0, -0.035)
@@ -1151,7 +1278,79 @@ if companion_rig is not None:
             for pose_bone in (head, spine, arm_l, arm_r, fore_l, fore_r):
                 pose_bone.keyframe_insert(data_path="rotation_euler", frame=frame)
 
+
+def write_blockbench_obj(obj_path):
+    """Export the original character mesh as a static OBJ/MTL editable in Blockbench."""
+    mtl_path = os.path.splitext(obj_path)[0] + ".mtl"
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    inverse_rig = rig.matrix_world.inverted()
+    character_meshes = [
+        obj for obj in bpy.context.scene.objects
+        if obj.type == "MESH"
+        and obj.get("firemotion_character_mesh", False)
+        and obj.parent == rig
+    ]
+    if not character_meshes:
+        raise RuntimeError("No character meshes were available for the Blockbench export")
+    material_table = {}
+    vertex_offset = 0
+    face_count = 0
+    with open(obj_path, "w", encoding="utf-8", newline="\n") as obj_file:
+        obj_file.write("# FireMotion original character mesh; static Blockbench editing copy.\n")
+        obj_file.write("mtllib " + os.path.basename(mtl_path) + "\n")
+        for character_obj in character_meshes:
+            evaluated = character_obj.evaluated_get(depsgraph)
+            mesh = evaluated.to_mesh()
+            if mesh is None:
+                continue
+            try:
+                transform = inverse_rig @ evaluated.matrix_world
+                safe_object_name = "".join(
+                    char if char.isalnum() else "_" for char in character_obj.name
+                )
+                obj_file.write("o " + safe_object_name + "\n")
+                for vertex in mesh.vertices:
+                    point = transform @ vertex.co
+                    obj_file.write("v %.6f %.6f %.6f\n" % (point.x, point.y, point.z))
+                current_material = None
+                for polygon in mesh.polygons:
+                    material = (
+                        mesh.materials[polygon.material_index]
+                        if polygon.material_index < len(mesh.materials) else None
+                    )
+                    material_name = (
+                        "".join(char if char.isalnum() else "_" for char in material.name)
+                        if material else "FireMotion_Default"
+                    )
+                    if material_name not in material_table:
+                        color = tuple(material.diffuse_color[:4]) if material else (0.65, 0.68, 0.72, 1.0)
+                        material_table[material_name] = color
+                    if material_name != current_material:
+                        obj_file.write("usemtl " + material_name + "\n")
+                        current_material = material_name
+                    indices = [str(vertex_offset + index + 1) for index in polygon.vertices]
+                    if len(indices) >= 3:
+                        obj_file.write("f " + " ".join(indices) + "\n")
+                        face_count += 1
+                vertex_offset += len(mesh.vertices)
+            finally:
+                evaluated.to_mesh_clear()
+    if vertex_offset < 1 or face_count < 1:
+        raise RuntimeError("The Blockbench OBJ export contains no usable mesh faces")
+    with open(mtl_path, "w", encoding="utf-8", newline="\n") as mtl_file:
+        mtl_file.write("# FireMotion character material colors.\n")
+        for material_name, color in material_table.items():
+            mtl_file.write("newmtl " + material_name + "\n")
+            mtl_file.write("Ka 0.040000 0.040000 0.040000\n")
+            mtl_file.write("Kd %.6f %.6f %.6f\n" % (color[0], color[1], color[2]))
+            mtl_file.write("Ks 0.100000 0.100000 0.100000\n")
+            mtl_file.write("d %.6f\n\n" % color[3])
+
 scene.frame_set(1)
+try:
+    write_blockbench_obj(blockbench_obj_path)
+except Exception as exc:
+    print("[FireMotion] Blockbench model export unavailable:", str(exc)[:240])
 bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 bpy.ops.render.render(animation=True)
 '''
@@ -1221,10 +1420,40 @@ def _validate_mp4(path: Path, ffprobe: str, expected_duration: float) -> dict[st
         raise FireMotionRenderError("The rendered video did not pass FireMotion media validation") from exc
 
 
-def _make_project_bundle(mp4_path: Path, blend_path: Path, plan: dict[str, Any], out_path: Path) -> None:
+def _validate_blockbench_obj(path: Path) -> None:
+    material_path = path.with_suffix(".mtl")
+    if (
+        not path.is_file() or path.stat().st_size < 128
+        or path.stat().st_size > 64 * 1024 * 1024
+        or not material_path.is_file() or material_path.stat().st_size > 4 * 1024 * 1024
+    ):
+        raise FireMotionRenderError("The Blockbench character mesh export is missing or too large")
+    vertex_seen = False
+    face_seen = False
+    with path.open("r", encoding="utf-8", errors="strict") as handle:
+        for line in handle:
+            if line.startswith("v "):
+                vertex_seen = True
+            elif line.startswith("f "):
+                face_seen = True
+            if vertex_seen and face_seen:
+                break
+    if not vertex_seen or not face_seen:
+        raise FireMotionRenderError("The Blockbench OBJ export has no valid vertices or faces")
+
+
+def _make_project_bundle(
+    mp4_path: Path,
+    blend_path: Path,
+    blockbench_obj_path: Path,
+    plan: dict[str, Any],
+    out_path: Path,
+) -> None:
     storyboard = {
         "project": "FireMotion Creator Studio",
         "plan": plan,
+        "motion_engine": plan.get("motion_engine", "Blender procedural fallback"),
+        "blockbench_asset": "Static OBJ/MTL character-mesh editing copy; full animation remains in the Blender scene.",
         "shots": [
             {
                 "index": shot["index"],
@@ -1238,23 +1467,28 @@ def _make_project_bundle(mp4_path: Path, blend_path: Path, plan: dict[str, Any],
             for shot in plan.get("shots", [])
         ],
         "limitations": [
-            "Procedural 3D mascot animation, not neural text-to-video.",
-            "Only fixed built-in assets, procedural actions and generated shot cameras are used.",
+            "SprongMotion provides CPU-generated human body motion when the optional server model is available; otherwise procedural motion is used.",
+            "Blender retargets motion onto the original FireMotion rig and renders the scene.",
+            "The Blockbench OBJ/MTL is a static character-mesh editing copy; the full rig and animation remain in the Blender project.",
+            "The 22-joint model has no fingers and does not generate object contact; props remain scripted.",
             "Dialogue is displayed as captions only; no speech synthesis or soundtrack is included.",
             "No uploaded images, real-person likenesses or executable user scripts are accepted.",
-            "Open the included .blend file in Blender to edit the scene and timeline.",
+            "Open firemotion_scene.blend in Blender to edit the full scene and timeline. Import firemotion_blockbench_model.obj into Blockbench to edit the static character mesh.",
         ],
     }
     readme = (
         "FIREMOTION CREATOR PROJECT\n"
         "1) animation.mp4 is the rendered preview.\n"
-        "2) firemotion_scene.blend is the editable Blender project.\n"
-        "3) storyboard.json describes the deterministic shot plan.\n"
-        "This is a constrained procedural 3D creator scene, not an AI-generated film.\n"
+        "2) firemotion_scene.blend is the editable Blender project with the full rig and animation.\n"
+        "3) firemotion_blockbench_model.obj and firemotion_blockbench_model.mtl are a static character mesh for Blockbench editing.\n"
+        "4) storyboard.json describes the story beats and motion engine used.\n"
+        "SprongMotion motion generation, when available, runs on the FireMind server CPU; model weights are not part of the Android APK.\n"
     )
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         archive.write(mp4_path, "animation.mp4")
         archive.write(blend_path, "firemotion_scene.blend")
+        archive.write(blockbench_obj_path, "firemotion_blockbench_model.obj")
+        archive.write(blockbench_obj_path.with_suffix(".mtl"), "firemotion_blockbench_model.mtl")
         archive.writestr("storyboard.json", json.dumps(storyboard, ensure_ascii=False, indent=2))
         archive.writestr("README.txt", readme)
 
@@ -1310,11 +1544,23 @@ def render_firemotion_to_path(
             script_path = work / "firemotion_scene.py"
             mp4_path = work / "animation.mp4"
             blend_path = work / "firemotion_scene.blend"
-            config_path.write_text(json.dumps(plan), encoding="utf-8")
+            blockbench_obj_path = work / "firemotion_blockbench_model.obj"
+            # Model runtime and weights are server-only. If unavailable, the
+            # renderer keeps the current procedural movement without failing.
+            motion_data = prepare_motion_bvh(plan, work)
+            bundle_plan = dict(plan)
+            bundle_plan["motion_engine"] = (
+                "SprongMotion-14M CPU + Blender" if motion_data
+                else "Blender procedural fallback"
+            )
+            blender_config = dict(bundle_plan)
+            blender_config["sprongmotion"] = motion_data
+            config_path.write_text(json.dumps(blender_config), encoding="utf-8")
             script_path.write_text(_BLENDER_SCRIPT, encoding="utf-8")
             command = [
                 blender, "--background", "--factory-startup", "--python",
                 str(script_path), "--", str(config_path), str(mp4_path), str(blend_path),
+                str(blockbench_obj_path),
             ]
             rendered = _run(
                 command,
@@ -1356,10 +1602,15 @@ def render_firemotion_to_path(
                 bundle_path = work / "FireMotion-Creator-Project.zip"
                 if not blend_path.is_file() or blend_path.stat().st_size > MAX_OUTPUT_BYTES:
                     raise FireMotionRenderError("The editable Blender project is missing or too large")
-                _make_project_bundle(mp4_path, blend_path, plan, bundle_path)
+                _validate_blockbench_obj(blockbench_obj_path)
+                _make_project_bundle(mp4_path, blend_path, blockbench_obj_path, bundle_plan, bundle_path)
                 with zipfile.ZipFile(bundle_path, "r") as archive:
                     names = set(archive.namelist())
-                    if names != {"animation.mp4", "firemotion_scene.blend", "storyboard.json", "README.txt"}:
+                    if names != {
+                        "animation.mp4", "firemotion_scene.blend",
+                        "firemotion_blockbench_model.obj", "firemotion_blockbench_model.mtl",
+                        "storyboard.json", "README.txt",
+                    }:
                         raise FireMotionRenderError("The editable project package failed archive validation")
                 if bundle_path.stat().st_size > MAX_OUTPUT_BYTES:
                     raise FireMotionRenderError("The editable project bundle exceeds the file-size limit")
@@ -1379,6 +1630,9 @@ def render_firemotion_to_path(
                 "file_name": file_name,
                 "format": output_format,
                 "model": "firemotion-local-blender",
+                "motion_engine": bundle_plan["motion_engine"],
+                "motion_model": "SprongMotion-14M" if motion_data else None,
+                "models_download_to_phone": False,
                 "media_validation": media_info,
             }
     finally:

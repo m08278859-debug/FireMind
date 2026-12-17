@@ -55,3 +55,14 @@ API:
 Backend Docker image устанавливает Blender, ffmpeg, ffprobe и библиотеки Mesa. Docker Compose монтирует `firemind-data:/data`; файлы задач и результаты остаются на сервере в `/data/firemotion`. Для production необходима отдельная проверка reverse proxy, TLS, доступа к диску, объёма хранения, резервного копирования и политики удаления.
 
 Production inference gate остаётся закрытым (`PUBLIC_INFERENCE_APPROVED=False)) до завершения взрослым оператором проверки безопасности, приватности и развёртывания. Не отключайте этот предохранитель ради публичного запуска.
+
+
+## Server-side motion model
+
+FireMotion uses SprongMotion-14M for supported body-motion beats when the native CPU runtime is available. The model weights are fetched on first use into the persistent server directory `/data/firemotion/models`; they are size- and SHA-256-verified and are never included in the Android APK. The runtime is built from a pinned SprongMotion C runtime 1.1.0 commit. No GPU or metered inference provider is required for this motion stage.
+
+FireMind maps approved storyboard actions to fixed English prompts, generates one BVH timeline with per-shot boundaries, then Blender imports and retargets the motion to the FireMotion rig. If download, generation or retargeting fails, the established procedural motion is used instead. The model is limited to 22 joints at 20 FPS, 0.5–10 second motion blocks, no finger joints and no accurate object contact. Some generated takes may be stiff or require manual cleanup.
+
+Blockbench remains the offline Android model editor. Project ZIP now includes a static OBJ/MTL character-mesh copy that can be opened in Blockbench; the complete rig, scene and motion keyframes remain in the `.blend` project and are edited in Blender. OBJ/MTL is a static mesh, not an animated Blockbench rig.
+
+Model: https://huggingface.co/SegerEnd/SprongMotion-14M (Apache-2.0). Runtime: https://github.com/SegerEnd/sprongmotion-runtime (Apache-2.0). Credits, hashes, pinned versions and limitations are listed in `MODEL_CREDITS.md`.

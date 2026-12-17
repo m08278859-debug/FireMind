@@ -139,3 +139,10 @@ FireMotion plain-text screenplays pass through the shared checks before planning
 Standalone image and hosted video generation remain disabled. The production inference gate remains closed pending deployment, privacy and security review. See SHARED_SAFETY_PIPELINE.md.
 
 
+
+
+## Server-side FireMotion motion model
+
+FireMotion can use SprongMotion-14M, a compact Apache-2.0 text-to-motion model. On first use, the backend fetches its 33.3 MB GGUF file to `/data/firemotion/models`, verifies SHA-256, and generates a BVH motion timeline on server CPU. Blender retargets the 22-joint movement to the FireMotion rig. No GPU, paid inference API, Android model download or phone-side inference is involved. If the optional native runtime or model is unavailable, the renderer uses its procedural movement fallback.
+
+The model is not a video generator: it has no fingers or precise object contact, accepts English motion prompts, and may produce takes requiring cleanup. Blender still builds the set, props, materials, cameras and final MP4. A Project ZIP includes the animated `.blend` project and a static OBJ/MTL character mesh for Blockbench editing.

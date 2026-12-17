@@ -22,3 +22,13 @@
 ## Removed hosted models
 
 The former server adapters for sprited/kimodo on Replicate, uthana/text-to-motion-diffusion-v2 on Replicate and Wan 2.2 through Hugging Face Inference Providers have been retired from FireMotion. Their provider tokens and paid toggles were removed from the runtime configuration. No requests are sent to those providers by the current FireMotion code.
+
+## SprongMotion text-to-motion model and runtime
+
+- Model: `SprongMotion-14M-v1.0-Q8_0.gguf` by Seger Endendijk, repository: https://huggingface.co/SegerEnd/SprongMotion-14M.
+- Model revision: `f1c84bf`; expected size: 33,337,824 bytes; expected SHA-256: `68fbd311a0d7d75f60508b35254171583c85880e7e124140457b57ac84c5de9d`.
+- Model license: Apache-2.0. The Docker image preserves the upstream LICENSE and NOTICE from the same model revision. Credit to Seger Endendijk (segerend.nl) is included.
+- Runtime source: https://github.com/SegerEnd/sprongmotion-runtime, Apache-2.0, version 1.1.0, pinned commit `e11fe9ae04cefdf964345670eea0427e4d0049a3`. CI and Docker compile the native CPU runtime from that fixed commit and retain its LICENSE and NOTICE.
+- The separate upstream Blender add-on is GPL-3.0-or-later and is **not** bundled. FireMind calls the Apache-2.0 C runtime directly, exports BVH, and uses Blender's built-in BVH importer.
+- Model weights are downloaded on first use to the server's persistent `/data/firemotion/models` directory; they are not packaged in, cached by, or downloaded to the Android APK.
+- Limitations: English text input, 22 joints at 20 FPS, no finger joints or precise object contact, and outputs may need retiming/cleanup.

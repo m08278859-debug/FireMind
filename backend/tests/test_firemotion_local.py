@@ -93,6 +93,10 @@ class FireMotionLocalTests(unittest.TestCase):
         self.assertIn("radius * 2.0, radius * 2.0, depth", _BLENDER_SCRIPT)
         self.assertIn("def add_micro_bump(", _BLENDER_SCRIPT)
         self.assertIn("light_profiles = {", _BLENDER_SCRIPT)
+        self.assertIn("bpy.ops.import_anim.bvh(", _BLENDER_SCRIPT)
+        self.assertIn("sprongmotion_enabled", _BLENDER_SCRIPT)
+        self.assertIn("def write_blockbench_obj(", _BLENDER_SCRIPT)
+        self.assertIn('obj.get("firemotion_character_mesh", False)', _BLENDER_SCRIPT)
         self.assertIn('light_obj.data.keyframe_insert(data_path="color", frame=start_frame)', _BLENDER_SCRIPT)
 
     def test_story_plan_passes_cast_and_props_to_the_blender_scene(self):
