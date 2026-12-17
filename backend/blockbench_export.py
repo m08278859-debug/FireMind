@@ -252,6 +252,12 @@ def build_blockbench_document(payload: dict[str, Any]) -> dict[str, Any]:
         )
 
     normalized_samples: list[tuple[float, dict[str, dict[str, list[float]]]]] = []
+    # Root motion is exported relative to the first pose. BVH importers can
+    # retain a large armature-space origin; preserving that offset would send
+    # the Blockbench character far outside its editor viewport. Keep legitimate
+    # travel, but bound it to a generous 64-pixel radius per axis.
+    root_origin: list[float] | None = None
+    root_motion_limit = 64.0
     previous_time = -1.0
     for index, sample in enumerate(samples):
         if not isinstance(sample, dict):
@@ -277,8 +283,20 @@ def build_blockbench_document(payload: dict[str, Any]) -> dict[str, Any]:
                 transform.get("rotation_degrees"), bone_name + " rotation", limit=720.0
             )
             position = _finite_triplet(
-                transform.get("position"), bone_name + " position", limit=100.0
+                transform.get("position"),
+                bone_name + " position",
+                limit=1_000_000.0 if bone_name == "root" else 100.0,
             )
+            if bone_name == "root":
+                if root_origin is None:
+                    root_origin = position
+                position = [
+                    round(
+                        max(-root_motion_limit, min(root_motion_limit, value - origin)),
+                        4,
+                    )
+                    for value, origin in zip(position, root_origin)
+                ]
             normalized[bone_name] = {"rotation": rotation, "position": position}
         normalized_samples.append((sample_time, normalized))
 
