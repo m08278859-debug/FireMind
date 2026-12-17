@@ -37,10 +37,16 @@ class FireMotionLocalTests(unittest.TestCase):
             build_scene_plan("Create a graphic gore animation.", 5)
 
     def test_rejects_bad_duration(self):
-        for duration in (0, 9, "nope"):
+        for duration in (0, 3601, "nope"):
             with self.subTest(duration=duration):
                 with self.assertRaises(ValueError):
                     build_scene_plan("A friendly mascot presents a new video.", duration)
+
+    def test_one_hour_is_the_maximum_video_duration(self):
+        plan = build_scene_plan("A friendly mascot presents a long video.", 3600)
+        self.assertEqual(plan["duration"], 3600)
+        with self.assertRaises(ValueError):
+            build_scene_plan("A friendly mascot presents a long video.", 3601)
 
     def test_rejects_empty_or_overlong_prompt(self):
         with self.assertRaises(ValueError):
