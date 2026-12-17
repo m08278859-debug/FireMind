@@ -176,7 +176,8 @@ async def usage(
     identity = require_install_identity(install_id)
     snapshot = get_usage_snapshot(identity, FIREMIND_USAGE_DB)
     media_status = media_configuration_status()
-    motion_status = motion_configuration_status()
+    p2p_peers = online_workers()
+    p2p_capability_ready = "kimodo-soma-rp-v1.2-bvh" in p2p_peers["capabilities"]
     production_gate_open = FIREMIND_ENV != "production" or PUBLIC_INFERENCE_APPROVED
     snapshot["features"]["deep_reasoning"]["enabled"] = False
     snapshot["features"]["image_generation"]["configured"] = media_status["image"]["configured"]
@@ -185,13 +186,13 @@ async def usage(
     snapshot["features"]["video_generation"]["enabled"] = media_status["video"]["configured"] and production_gate_open
     snapshot["features"]["image_generation"]["model"] = media_status["image"]["model"]
     snapshot["features"]["video_generation"]["model"] = media_status["video"]["model"]
-    snapshot["features"]["animation_generation"]["configured"] = any(
-        item["configured"] for item in motion_status.values()
+    snapshot["features"]["animation_generation"]["configured"] = bool(
+        FIREMIND_P2P_ENABLED and p2p_capability_ready
     )
     snapshot["features"]["animation_generation"]["enabled"] = bool(
-        any(item["configured"] for item in motion_status.values()) and production_gate_open
+        FIREMIND_P2P_ENABLED and p2p_capability_ready and production_gate_open
     )
-    snapshot["features"]["animation_generation"]["model"] = "kimodo + optional uthana"
+    snapshot["features"]["animation_generation"]["model"] = "Kimodo v1.2 via FireMind P2P"
     snapshot["object"] = "firemind.usage"
     snapshot["notice"] = (
         "Media prompts are sent to the configured external inference provider. "
