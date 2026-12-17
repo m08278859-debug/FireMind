@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -45,6 +46,22 @@ class FireMotionLocalTests(unittest.TestCase):
         self.assertEqual(plan["action"], "present")
         self.assertEqual(plan["title"], "WELCOME")
         self.assertEqual(plan["asset_policy"], "built_in_primitives_only")
+
+    @unittest.skipUnless(
+        os.getenv("FIREMIND_RUN_BLENDER_INTEGRATION") == "1",
+        "Set FIREMIND_RUN_BLENDER_INTEGRATION=1 to run the real Blender render smoke test",
+    )
+    def test_blender_renders_and_validates_a_real_mp4(self):
+        from firemotion_local import render_firemotion
+        result = render_firemotion(
+            "A friendly gaming creator waves hello in a neon studio.",
+            duration_seconds=2,
+            output_format="mp4",
+        )
+        self.assertEqual(result["mime_type"], "video/mp4")
+        self.assertTrue(result["bytes"].startswith(b"\\x00\\x00\\x00"))
+        self.assertEqual(result["media_validation"]["fps"], 24)
+        self.assertEqual(result["media_validation"]["width"], 1280)
 
     def test_mp4_validator_rejects_non_media(self):
         with tempfile.TemporaryDirectory() as directory:
