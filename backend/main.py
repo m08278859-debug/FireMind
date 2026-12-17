@@ -9,7 +9,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from security_core import inspect_assistant_text, inspect_user_text
+from security_core import inspect_user_text
+from safety_pipeline import (
+    inspect_chat_input, inspect_chat_output, inspect_generation_prompt,
+    safety_status, visual_output_review_available,
+)
 from model_connector import get_model, list_models
 from usage_store import (
     check_request_rate, derive_install_hash, get_usage_snapshot,
@@ -173,16 +177,17 @@ async def usage(
     snapshot["features"]["deep_reasoning"]["enabled"] = False
     snapshot["features"]["image_generation"]["configured"] = media_status["image"]["configured"]
     snapshot["features"]["video_generation"]["configured"] = media_status["video"]["configured"]
-    snapshot["features"]["image_generation"]["enabled"] = media_status["image"]["configured"] and production_gate_open
-    snapshot["features"]["video_generation"]["enabled"] = media_status["video"]["configured"] and production_gate_open
+    snapshot["features"]["image_generation"]["enabled"] = media_status["image"]["configured"] and production_gate_open and visual_output_review_available()
+    snapshot["features"]["video_generation"]["enabled"] = media_status["video"]["configured"] and production_gate_open and visual_output_review_available()
     snapshot["features"]["image_generation"]["model"] = media_status["image"]["model"]
     snapshot["features"]["video_generation"]["model"] = media_status["video"]["model"]
     snapshot["features"]["animation_generation"]["configured"] = any(
         item["configured"] for item in motion_status.values()
     )
     snapshot["features"]["animation_generation"]["enabled"] = bool(
-        any(item["configured"] for item in motion_status.values()) and production_gate_open
+        any(item["configured"] for item in motion_status.values()) and production_gate_open and visual_output_review_available()
     )
+    snapshot["safety"] = safety_status()
     snapshot["features"]["animation_generation"]["model"] = "kimodo + optional uthana"
     snapshot["object"] = "firemind.usage"
     snapshot["notice"] = (
@@ -289,7 +294,7 @@ async def chat_completions(
     for message in messages:
         if message["role"] != "user":
             continue
-        decision = inspect_user_text(message["content"])
+        decision = inspect_chat_input(message["content"])
         if decision.blocked:
             return _blocked_response(decision.reply, decision.category)
 
@@ -342,7 +347,7 @@ async def chat_completions(
         raise HTTPException(status_code=502, detail="Model service response is too long")
 
     # Re-check the model output before returning it to the client.
-    output_decision = inspect_assistant_text(answer_text)
+    output_decision = inspect_chat_output(answer_text)
     if output_decision.blocked:
         return _blocked_response(output_decision.reply, output_decision.category)
 
@@ -391,12 +396,14 @@ async def _media_generation(
         raise HTTPException(status_code=400, detail="Prompt must contain 1 to 3000 characters")
     prompt = prompt.strip()
 
-    policy = inspect_user_text(prompt)
+    policy = inspect_generation_prompt(prompt, "image" if feature == "image_generation" else "video")
     if policy.blocked:
         raise HTTPException(status_code=400, detail=policy.reply)
     media_policy_reason = blocked_media_prompt_reason(prompt)
     if media_policy_reason:
         raise HTTPException(status_code=400, detail=media_policy_reason)
+    if not visual_output_review_available():
+        raise HTTPException(status_code=503, detail="Image/video generation is disabled until generated media can be independently safety-reviewed")
 
     provider_status = media_configuration_status()
     status_key = "image" if feature == "image_generation" else "video"
@@ -493,7 +500,7 @@ async def animation_models(
                 "display_name": "Kimodo — генерация 3D-движений",
                 "provider": "Replicate",
                 "configured": motion_status["kimodo"]["configured"],
-                "enabled": bool(motion_status["kimodo"]["configured"] and gate_open),
+                "enabled": bool(motion_status["kimodo"]["configured"] and gate_open and visual_output_review_available()),
                 "outputs": ["glb", "bvh"],
                 "targets": ["Blender", "Blockbench"],
                 "description": motion_status["kimodo"]["note"],
@@ -503,7 +510,7 @@ async def animation_models(
                 "display_name": "Uthana Diffusion — 3D Motion (платная модель)",
                 "provider": "Replicate",
                 "configured": motion_status["uthana"]["configured"],
-                "enabled": bool(motion_status["uthana"]["configured"] and gate_open),
+                "enabled": bool(motion_status["uthana"]["configured"] and gate_open and visual_output_review_available()),
                 "paid": True,
                 "outputs": ["glb", "fbx"],
                 "targets": ["Blender"],
@@ -514,7 +521,7 @@ async def animation_models(
                 "display_name": "Wan 2.2 — генерация видео",
                 "provider": "Hugging Face Inference Providers",
                 "configured": media_status["video"]["configured"],
-                "enabled": bool(media_status["video"]["configured"] and gate_open),
+                "enabled": bool(media_status["video"]["configured"] and gate_open and visual_output_review_available()),
                 "outputs": ["mp4"],
                 "targets": ["video"],
                 "description": "Готовый видеоклип MP4; это не редактируемая 3D-сцена.",
@@ -526,6 +533,7 @@ async def animation_models(
             "source_filmmaker": "not_yet_supported",
         },
         "release_gate_open": gate_open,
+        "safety": safety_status(),
     }
 
 
@@ -574,13 +582,16 @@ async def animation_generate(
         raise HTTPException(status_code=400, detail="Duration must be between 1 and 10 seconds")
 
     prompt = prompt.strip()
-    policy = inspect_user_text(prompt)
+    task_type = "video" if model_id == "wan-video" else "animation"
+    policy = inspect_generation_prompt(prompt, task_type)
     if policy.blocked:
         raise HTTPException(status_code=400, detail=policy.reply)
     media_policy_reason = blocked_media_prompt_reason(prompt)
     motion_policy_reason = blocked_motion_prompt_reason(prompt)
     if media_policy_reason or motion_policy_reason:
         raise HTTPException(status_code=400, detail=media_policy_reason or motion_policy_reason)
+    if not visual_output_review_available():
+        raise HTTPException(status_code=503, detail="Animation/video generation is disabled until generated media can be independently safety-reviewed")
 
     if model_id == "kimodo-3d":
         if output_format not in {"glb", "bvh"}:
