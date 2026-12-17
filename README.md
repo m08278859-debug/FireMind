@@ -17,8 +17,8 @@ FireMind is an Android chat client for the Fire 1 GGUF model and a separately ho
 - **Fire 1** is the universal text/coding assistant. It routes to the operator's own llama.cpp worker; the included Qwen2.5-Coder-0.5B model is small and coding-focused.
 - **FireMotion** is a separate creator-animation studio. The Android app sends prompts to the FireMind backend; Blender renders on that server, not on the phone and not on other users' devices.
 - The previous paid Replicate Kimodo/Uthana and Hugging Face Inference Providers video integrations have been removed from the current runtime.
-- FireMotion produces a constrained procedural 3D mascot scene with fixed safe gestures, camera movement, stage lighting and title graphics. It exports MP4 or a ZIP containing MP4, an editable Blender project and storyboard.
-- This is not a generative AI animator or a professional animation replacement. It does not create custom realistic characters, facial acting/lip-sync, voice, music, physics, arbitrary environments or SFM projects.
+- FireMotion produces a constrained procedural 3D mascot scene with fixed safe gestures, camera movement, stage lighting, title graphics, periodic eye blinks and speaking-like mouth motion. It exports MP4 or a ZIP containing MP4, an editable Blender project and storyboard.
+- This is not yet a generative AI animator or a professional animation replacement. Facial movement is procedural (blinks and simple mouth motion), not audio-synchronized lip-sync. It does not create custom realistic characters, voice, music, complex physics, arbitrary environments or SFM projects.
 - No per-request AI-provider credits are used. The server still consumes CPU, memory, electricity and hosting resources.
 
 
