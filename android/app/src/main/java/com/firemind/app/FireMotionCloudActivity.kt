@@ -105,9 +105,6 @@ class FireMotionCloudActivity : ComponentActivity() {
                         pendingSave = file
                         createDocument.launch(file.fileName)
                     },
-                    onOpenBlockbench = {
-                        startActivity(Intent(this, AnimationActivity::class.java))
-                    }
                 )
             }
         }
@@ -126,7 +123,6 @@ private fun FireMotionCloudScreen(
     apiKey: String,
     installId: String,
     onSave: (FireMotionFile) -> Unit,
-    onOpenBlockbench: () -> Unit
 ) {
     var models by remember { mutableStateOf(emptyList<FireMotionModel>()) }
     var selectedModel by remember { mutableStateOf("firemotion") }
@@ -170,7 +166,6 @@ private fun FireMotionCloudScreen(
     }
 
     val chosenModel = models.firstOrNull { it.id == "firemotion" }
-    val is3d = false
     val canGenerate = chosenModel?.enabled == true && prompt.isNotBlank() && !generating
 
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF090D16)) {
@@ -376,7 +371,7 @@ private fun openFireMotionConnection(
     val connection = URL("${base.toString().trimEnd('/')}$path").openConnection() as HttpURLConnection
     connection.requestMethod = method
     connection.connectTimeout = 20_000
-    connection.readTimeout = 600_000
+    connection.readTimeout = 660_000
     connection.setRequestProperty("X-FireMind-Install-ID", installId)
     if (apiKey.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $apiKey")
     return connection
