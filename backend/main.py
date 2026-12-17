@@ -286,7 +286,8 @@ async def chat_completions(
     if not upstream.is_success:
         # Do not expose host paths, stack traces, or raw provider diagnostics.
         raise HTTPException(status_code=503, detail="Model service returned an error")
-    if len(upstream.content) > 1_000_000:
+    upstream_body = getattr(upstream, "content", b"") or b""
+    if len(upstream_body) > 1_000_000:
         raise HTTPException(status_code=502, detail="Model service response is too large")
 
     try:
