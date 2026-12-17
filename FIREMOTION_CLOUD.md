@@ -19,6 +19,24 @@ Exports:
 - MP4: 1280×720, 24 fps, 2–8 seconds.
 - Project ZIP: MP4 + editable Blender scene project + storyboard JSON + readme.
 
+## Long-form projects — current status
+
+The current API still supports only 2–8 second clips. A 30-hour final animation is **not implemented yet**. It cannot be enabled by changing the duration slider: it needs a persistent background job queue, scene-by-scene generation, restart/resume support, storage quotas, and authenticated streaming downloads for multi-gigabyte results. Until those parts exist, requests longer than 8 seconds must remain rejected.
+
+A 30-hour video at 24 fps contains 2,592,000 frames. It must be treated as a long-form project assembled from many shots, not as one model call.
+
+## Three-model local AI design — not connected yet
+
+The following open-weight models are candidates for the single FireMotion pipeline. They are **not loaded or called by the current build**:
+
+1. **Qwen2.5-0.5B-Instruct** — storyboard, shot descriptions and prompt structuring. The model card lists Apache-2.0.
+2. **Wan2.1-T2V-1.3B** — generation of short video/motion segments. The model card lists Apache-2.0 and reports about 8.19 GB of VRAM; its example benchmark is around four minutes for a five-second 480p clip on an RTX 4090.
+3. **LivePortrait** — facial expression and head-motion transfer for an original FireMotion character. Its public model card lists MIT, but the upstream project warns that bundled InsightFace detection models are restricted to non-commercial research; the integration must use a separately licensed detector or exclude those weights before release.
+
+This stack still needs a tested local GPU runtime and model-download/cache management. It does not use Hugging Face Inference Providers or paid inference APIs. At the published Wan benchmark, 30 hours of unique five-second shots would amount to roughly 60 days of continuous RTX 4090 generation, before retries, facial processing and editing. Actual speed varies by hardware and settings.
+
+The current Blender character now has procedural eye blinks and speaking-like mouth motion. This is not audio-synchronized lip-sync and is separate from the not-yet-connected LivePortrait stage.
+
 The renderer never imports user images, videos, external models, arbitrary Blender scripts, fonts supplied by users, or arbitrary titles. User text is only used to choose from the fixed safe scene/action lists; it is not copied into the rendered video.
 
 ## Important quality boundaries
