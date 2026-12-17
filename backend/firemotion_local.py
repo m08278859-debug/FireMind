@@ -723,11 +723,15 @@ for shot in shots:
     camera_location, lens = camera_presets.get(shot.get("camera", "medium"), camera_presets["medium"])
     speaker_index = int(shot.get("speaker_index", 0))
     has_cast = len(cfg.get("cast") or []) >= 2
-    if has_cast and shot.get("camera") not in {"wide", "crane", "overhead"}:
-        # Dialogue framing follows the active speaker even when the beat also has props.
+    needs_interaction_frame = bool(shot.get("props")) and shot.get("camera") not in {"wide", "crane", "overhead"}
+    if needs_interaction_frame:
+        # Props are staged near x=2.55; center between the active actor and item
+        # so a close-up can show both the hand gesture and the object response.
+        speaker_x = (-0.86 if speaker_index % 2 == 0 else 0.86) if has_cast else 0.0
+        focus_x = (speaker_x + 2.55) * 0.5
+        lens = min(lens, 50.0)
+    elif has_cast and shot.get("camera") not in {"wide", "crane", "overhead"}:
         focus_x = -0.86 if speaker_index % 2 == 0 else 0.86
-    elif shot.get("props") and shot.get("camera") not in {"wide", "crane", "overhead"}:
-        focus_x = 0.72
     else:
         focus_x = 0.0
     camera_location = (camera_location[0] + focus_x, camera_location[1], camera_location[2])
@@ -745,7 +749,7 @@ for shot in shots:
     track.up_axis = "UP_Y"
     shot_camera.data.dof.use_dof = True
     shot_camera.data.dof.focus_object = shot_focus
-    shot_camera.data.dof.aperture_fstop = 5.6 if shot.get("camera") in {"close", "over_shoulder"} else 8.0
+    shot_camera.data.dof.aperture_fstop = 8.0 if shot.get("props") else (5.6 if shot.get("camera") in {"close", "over_shoulder"} else 8.0)
     shot_camera.keyframe_insert(data_path="location", frame=start_frame)
     move = shot.get("camera_move", "push_in")
     shot_action = shot.get("action", "present")
