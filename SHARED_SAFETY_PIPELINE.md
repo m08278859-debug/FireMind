@@ -1,34 +1,34 @@
-# FireMind — shared safety pipeline
+# Shared FireMind safety pipeline
 
-## What runs on each model
+## Text and prompt checks
 
-| Model family | Input protection | Output protection |
-|---|---|---|
-| Universal Fire 1 text model | FM01–FM45 + supplemental age-appropriate rules | FM01–FM45 + supplemental rules |
-| Kimodo 3D motion | Same shared rules + neutral-motion restrictions | Binary output blocked until visual review exists |
-| Uthana 3D motion | Same shared rules + neutral-motion restrictions | Binary output blocked until visual review exists |
-| Wan video | Same shared rules + video restrictions | Binary output blocked until visual review exists |
-| Image generator | Same shared rules + image restrictions | Binary output blocked until visual review exists |
+All user chat messages and all client-supplied chat history entries pass through the original 45 deterministic FM01–FM45 checks. Fire 1 output is checked again before it is returned. Generation requests also pass through these 45 checks and the supplemental age-appropriate rules in backend/safety_pipeline.py.
 
-## Rules
+The 45 checks are deterministic regex/heuristic filters. They are not 45 independent ML classifiers, do not guarantee that every harmful paraphrase will be caught, and may over-block benign text.
 
-The existing 45 deterministic local rules FM01–FM45 are preserved. Supplemental age-appropriate rules additionally block explicit sexual content, sexual exploitation of minors, graphic violence, self-harm instructions or depictions, dangerous challenges, deepfakes and identity impersonation, weapon/explosive generation, substance promotion, and extremist recruitment/propaganda.
+## FireMotion constrained-output safety
 
-The user request and model response of the universal text route are screened. All generation prompts share inspect_generation_prompt. Direct media and motion adapter entry points also enforce the shared gate, so they cannot bypass the API route.
+FireMotion is not a general-purpose prompt-to-anything image or video provider. It accepts a short text brief and maps it to a fixed scene plan:
+- Built-in presets: studio, gaming, podcast, stage and outdoor.
+- Built-in neutral actions: presenting, greeting/waving, walking, dancing, nodding, turning and clapping.
+- Maximum four recognized actions per clip.
+- Fixed original stylized mascot, materials, lights, camera and typography.
+- No image/video/model uploads, no arbitrary 3D assets, no user scripts, no external URLs and no arbitrary user text rendered into the scene.
 
-## Fail-closed visual safety
+The renderer produces the scene itself using Blender. It does not forward prompts to a paid external model provider. A global render lock permits one Blender job at a time; the subprocess has a timeout and uses a restricted environment that does not inherit FireMind API secrets.
 
-Text checks do not inspect the actual generated pixels, animation frames, 3D textures, or files. FireMind does not yet include a validated visual moderation model. Therefore generated image, video, and 3D animation bytes are not returned. Both API routes and provider adapter functions fail closed until a visual moderation system has been implemented and independently tested.
+After rendering, ffprobe verifies a single H.264 video stream, 1280×720 resolution, 24 fps, bounded duration and file size. Project ZIP output is checked against an exact allowed file list. Temporary workspaces are removed after the response.
 
-A provider's internal moderation, MIME type, filename, and valid file signature are not treated as sufficient safety review. Do not open the gate using only an environment variable or an operator toggle.
+This is constrained generation by an allowlisted template system, not an independent AI visual-moderation classifier. The system cannot make claims about arbitrary imported or third-party visual files because those inputs are not accepted. Standalone image generation and arbitrary hosted video generation remain disabled.
 
-## Known limitations
+## Crisis and age-appropriate handling
 
-- FM01–FM45 are regex heuristics, not independent neural classifiers.
-- Filters can miss paraphrases, obfuscation, unseen languages, and new abuse patterns.
-- Supplemental restrictions also use deterministic patterns and can over-block harmless requests.
-- No external safety-model provider is enabled.
-- This is not a certification or legal-compliance guarantee.
+Supplemental rules block explicit sexual content, sexual exploitation, graphic violence, self-harm instructions/depictions, dangerous challenges, deepfake/identity impersonation, weapons/explosives, substance promotion and extremist recruitment/propaganda. Direct crisis disclosures receive a supportive response that encourages contact with a trusted adult and local emergency services for immediate danger.
 
+## No silent third-party moderation
 
-A separate crisis-support detection responds supportively to direct user disclosures that they may be unsafe, encourages contacting a trusted adult immediately, and points to local emergency services when there is immediate danger. It does not provide self-harm methods or descriptions.
+The six external safety-model slots remain disabled. No prompts are silently forwarded to additional moderation providers. FireMotion has no Replicate or Hugging Face Inference Providers integration and no paid provider token.
+
+## Release boundary
+
+Production inference remains disabled until the responsible adult project operator completes server, privacy, access-control and security review. Development mode must remain bound to localhost. See SECURITY_CORE_STATUS.md, DATA_LIFECYCLE.md and PRE_RELEASE_CHECKLIST.md.
