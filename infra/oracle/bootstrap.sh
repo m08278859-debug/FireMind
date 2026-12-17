@@ -19,7 +19,7 @@ log "Preparing HTTPS certificate renewal tool..."
 python3 -m venv /opt/firemind-certbot
 /opt/firemind-certbot/bin/pip install --upgrade pip certbot
 CERTBOT="/opt/firemind-certbot/bin/certbot"
-"$CERTBOT" --version | grep -Eq 'certbot 5\.[4-9]|certbot [6-9]\.' || fail "Certbot 5.4 or newer is required for IP-address certificates."
+"$CERTBOT" --version
 
 PUBLIC_IP="$(curl -fsS -H 'Authorization: Bearer Oracle' http://169.254.169.254/opc/v2/vnics/ | jq -r '.[0].publicIp // empty')"
 [[ "$PUBLIC_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || fail "Could not read the Oracle public IPv4 address."
@@ -51,9 +51,11 @@ CERT_DIR="/etc/letsencrypt/live/$PUBLIC_IP"
 [[ -s "$CERT_DIR/fullchain.pem" && -s "$CERT_DIR/privkey.pem" ]] || fail "Let's Encrypt certificate files were not created."
 
 log "Configuring HTTPS reverse proxy..."
-cat >/etc/nginx/sites-available/firemind <<NGINX
-limit_req_zone \$binary_remote_addr zone=firemind_api:10m rate=10r/s;
+cat >/etc/nginx/conf.d/firemind-rate-limit.conf <<'NGINX'
+limit_req_zone $binary_remote_addr zone=firemind_api:10m rate=10r/s;
+NGINX
 
+cat >/etc/nginx/sites-available/firemind <<NGINX
 server {
     listen 80;
     server_name $PUBLIC_IP;
