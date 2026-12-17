@@ -1,7 +1,6 @@
 package com.firemind.app
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -48,6 +47,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.security.MessageDigest
 
 private data class FireMotionModel(
     val id: String,
@@ -71,7 +71,7 @@ class FireMotionCloudActivity : ComponentActivity() {
     private var pendingSave: FireMotionFile? = null
 
     private val createDocument = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("*/*")
+        ActivityResultContracts.CreateDocument("text/plain")
     ) { uri ->
         val output = pendingSave
         pendingSave = null
@@ -104,9 +104,6 @@ class FireMotionCloudActivity : ComponentActivity() {
                     onSave = { file ->
                         pendingSave = file
                         createDocument.launch(file.fileName)
-                    },
-                    onOpenBlockbench = {
-                        startActivity(Intent(this, AnimationActivity::class.java))
                     }
                 )
             }
@@ -125,14 +122,14 @@ private fun FireMotionCloudScreen(
     endpoint: String,
     apiKey: String,
     installId: String,
-    onSave: (FireMotionFile) -> Unit,
-    onOpenBlockbench: () -> Unit
+    onSave: (FireMotionFile) -> Unit
 ) {
     var models by remember { mutableStateOf(emptyList<FireMotionModel>()) }
     var selectedModel by remember { mutableStateOf("kimodo-3d") }
     var prompt by remember { mutableStateOf("A person walks forward naturally, slows down, turns to the side, and waves with one hand.") }
     var duration by remember { mutableFloatStateOf(4f) }
-    var format by remember { mutableStateOf("glb") }
+    var format by remember { mutableStateOf("bvh") }
+    var networkSummary by remember { mutableStateOf("P2P-сеть ещё не проверена.") }
     var loadingModels by remember { mutableStateOf(false) }
     var generating by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Подключаю каталог облачных моделей…") }
@@ -178,10 +175,10 @@ private fun FireMotionCloudScreen(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("FIREMIND • CLOUD GENERATION", color = Color(0xFF48D9CB), fontSize = 11.sp)
+            Text("FIREMIND • P2P COMPUTE NETWORK", color = Color(0xFF48D9CB), fontSize = 11.sp)
             Text("FireMotion", color = Color.White, fontSize = 27.sp)
             Text(
-                "Отдельная генеративная система. Модели выполняются в облаке — скачивать их веса на телефон не нужно.",
+                "Отдельная генеративная система. Вычисления выполняют добровольные узлы с установленной моделью. На телефон веса не скачиваются.",
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
 
