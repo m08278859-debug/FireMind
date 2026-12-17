@@ -674,6 +674,8 @@ async def animation_job_download(
     job = get_job(job_id, identity)
     if job is None:
         raise HTTPException(status_code=404, detail="Animation job was not found")
+    if job["status"] == "expired":
+        raise HTTPException(status_code=410, detail="The generated file expired after 7 days")
     if job["status"] != "completed":
         raise HTTPException(status_code=409, detail="Animation is not ready for download")
     download = get_download(job_id, identity)
