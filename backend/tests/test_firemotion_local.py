@@ -80,6 +80,8 @@ class FireMotionLocalTests(unittest.TestCase):
             8,
         )
         self.assertEqual(plan["visual_style"], "voxel")
+        english = build_scene_plan("A Minecraft creator explores a voxel forest.", 8)
+        self.assertEqual(english["visual_style"], "voxel")
         self.assertEqual(plan["character"], "original_voxel_creator")
         self.assertIn('VOXEL_STYLE = cfg.get("visual_style") == "voxel"', _BLENDER_SCRIPT)
         self.assertIn("bpy.ops.mesh.primitive_cube_add(size=1, location=location)", _BLENDER_SCRIPT)
