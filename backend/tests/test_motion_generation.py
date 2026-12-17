@@ -19,8 +19,9 @@ class MotionGenerationTests(unittest.TestCase):
     def test_provider_is_configured_with_server_token(self):
         with patch.dict(os.environ, {"REPLICATE_API_TOKEN": "server-only-test-token"}, clear=False):
             status = motion_configuration_status()
-            self.assertTrue(status["configured"])
-            self.assertEqual(status["version"], DEFAULT_KIMODO_VERSION)
+            self.assertTrue(status["kimodo"]["configured"])
+            self.assertEqual(status["kimodo"]["version"], DEFAULT_KIMODO_VERSION)
+            self.assertFalse(status["uthana"]["configured"])
 
     def test_neutral_motion_prompt_is_allowed(self):
         self.assertIsNone(blocked_motion_prompt_reason("A person walks slowly and waves hello."))
