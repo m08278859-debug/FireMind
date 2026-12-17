@@ -107,7 +107,7 @@ async def generate_kimodo_motion(
     if output_format not in {"glb", "bvh"}:
         raise ValueError("Unsupported FireMotion output format")
     duration = min(10.0, max(1.0, float(duration_seconds)))
-    if not prompt.strip() or len(prompt) > 1600:
+    if not prompt.strip() or len(prompt) > 2400:
         raise ValueError("Prompt must contain 1 to 1600 characters")
     policy = inspect_generation_prompt(prompt, "animation")
     if policy.blocked:
@@ -237,7 +237,7 @@ async def generate_uthana_motion(
     if output_format not in {"glb", "fbx"}:
         raise ValueError("Uthana output must be GLB or FBX")
     duration = min(9.0, max(0.2, float(duration_seconds)))
-    if not prompt.strip() or len(prompt) > 1600:
+    if not prompt.strip() or len(prompt) > 2400:
         raise ValueError("Prompt must contain 1 to 1600 characters")
     policy = inspect_generation_prompt(prompt, "animation")
     if policy.blocked:
