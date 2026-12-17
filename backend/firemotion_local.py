@@ -679,10 +679,13 @@ for shot in shots:
     camera_location, lens = camera_presets.get(shot.get("camera", "medium"), camera_presets["medium"])
     speaker_index = int(shot.get("speaker_index", 0))
     has_cast = len(cfg.get("cast") or []) >= 2
-    if shot.get("props") and shot.get("camera") not in {"wide", "crane", "overhead"}:
+    if has_cast and shot.get("camera") not in {"wide", "crane", "overhead"}:
+        # Dialogue framing follows the active speaker even when the beat also has props.
+        focus_x = -0.86 if speaker_index % 2 == 0 else 0.86
+    elif shot.get("props") and shot.get("camera") not in {"wide", "crane", "overhead"}:
         focus_x = 0.72
     else:
-        focus_x = (-0.86 if speaker_index % 2 == 0 else 0.86) if has_cast and shot.get("camera") not in {"wide", "crane", "overhead"} else 0.0
+        focus_x = 0.0
     camera_location = (camera_location[0] + focus_x, camera_location[1], camera_location[2])
     bpy.ops.object.camera_add(location=camera_location)
     shot_camera = bpy.context.object
