@@ -59,7 +59,7 @@ private fun AnimationHubScreen(
             Text("FIREMIND • CREATIVE STUDIO", color = Color(0xFF48D9CB), fontSize = 11.sp)
             Text("Animation Studio", color = Color.White, fontSize = 25.sp)
             Text(
-                "FireMotion — серверная 3D-студия. SprongMotion создаёт движения персонажей на CPU сервера, Blender подгоняет движения под риг и рендерит ролик. Веса моделей не скачиваются на телефон. Blockbench остаётся редактором моделей в Android-приложении.",
+                "FireMotion — серверная 3D-студия. SprongMotion создаёт движения на CPU сервера, Blender собирает сцену и рендерит ролик. Веса модели не скачиваются на телефон. Blockbench — отдельный редактор с поддержкой анимированной .bbmodel-модели.",
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
             Button(onClick = onOpenFireMotion, modifier = Modifier.fillMaxWidth()) {
@@ -69,7 +69,7 @@ private fun AnimationHubScreen(
                 Text("Открыть Blockbench — 3D-редактор")
             }
             Text(
-                "В ZIP входят MP4, полный редактируемый Blender-проект и статическая модель персонажа OBJ/MTL для Blockbench. Движения генерирует компактная модель SprongMotion (22 сустава, без пальцев); при её недоступности используется процедурная анимация. Blockbench-версия редактирует внешний вид модели, а полный риг и анимация остаются в Blender.",
+                "В ZIP входят MP4, полный Blender-проект (.blend), анимированный Blockbench-файл (.bbmodel) с блочной моделью, 11 костями и ключами до 60 секунд, а также статическая OBJ/MTL-копия сетки. SprongMotion генерирует движение тела (22 сустава без пальцев); Blender переносит движение на риг. В Blockbench можно редактировать упрощённую модель и её анимацию, а полный риг, сцена и монтаж остаются в Blender.",
                 color = Color(0xFFADB8CA), fontSize = 12.sp
             )
         }
