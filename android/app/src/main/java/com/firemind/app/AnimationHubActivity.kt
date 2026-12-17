@@ -59,17 +59,17 @@ private fun AnimationHubScreen(
             Text("FIREMIND • CREATIVE STUDIO", color = Color(0xFF48D9CB), fontSize = 11.sp)
             Text("Animation Studio", color = Color.White, fontSize = 25.sp)
             Text(
-                "FireMotion — единая облачная студия анимации. Ты описываешь результат один раз, а система сама выбирает подходящий внутренний движок. Телефон работает как интерфейс, вычисления выполняются на подключённых облачных сервисах.",
+                "FireMotion — бесплатная 3D-студия. Ты описываешь ролик один раз, а собственный сервер FireMind создаёт сцену в Blender и рендерит MP4. Платные API и другие устройства не используются.",
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
             Button(onClick = onOpenFireMotion, modifier = Modifier.fillMaxWidth()) {
-                Text("Открыть FireMotion — AI-анимация")
+                Text("Открыть FireMotion — бесплатная 3D-анимация")
             }
             OutlinedButton(onClick = onOpenBlockbench, modifier = Modifier.fillMaxWidth()) {
                 Text("Открыть Blockbench — 3D-редактор")
             }
             Text(
-                "FireMotion объединяет две модели 3D-движения и видеорендер под одним интерфейсом. Blender может импортировать GLB/BVH/FBX, Blockbench остаётся редактором. Автоматическая сборка полноценного фильма, лицевой анимации, звука и монтажа ещё не реализована.",
+                "FireMotion создаёт оригинального стилизованного персонажа, студийную сцену, освещение, движение камеры и анимацию. Можно скачать MP4 или ZIP с редактируемым Blender-проектом. Сложная мимика, речь и индивидуальные персонажи пока не поддерживаются.",
                 color = Color(0xFFADB8CA), fontSize = 12.sp
             )
         }
