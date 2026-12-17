@@ -49,7 +49,7 @@ class GatewaySecurityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
 
     def test_client_cannot_inject_system_role(self):
-        with patch("main.FIREMIND_API_KEY", VALID_KEY):
+        with patch("main.FIREMIND_API_KEY", VALID_KEY), patch("main.FIREMIND_ENV", "development"):
             response = self.client.post(
                 "/v1/chat/completions",
                 headers={"Authorization": f"Bearer {VALID_KEY}"},
@@ -58,7 +58,7 @@ class GatewaySecurityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
 
     def test_sensitive_topic_is_blocked_before_model_call(self):
-        with patch("main.FIREMIND_API_KEY", VALID_KEY):
+        with patch("main.FIREMIND_API_KEY", VALID_KEY), patch("main.FIREMIND_ENV", "development"):
             response = self.client.post(
                 "/v1/chat/completions",
                 headers={"Authorization": f"Bearer {VALID_KEY}"},
