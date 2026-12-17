@@ -866,18 +866,29 @@ if isinstance(sprongmotion_cfg, dict):
         import addon_utils
         addon_utils.enable("io_anim_bvh", default_set=False)
         previous_names = {obj.name for obj in bpy.context.scene.objects}
-        import_result = bpy.ops.import_anim.bvh(
-            filepath=sprongmotion_cfg["bvh_path"],
-            target="ARMATURE",
-            global_scale=0.01,
-            frame_start=1,
-            use_fps_scale=False,
-            update_scene_fps=False,
-            update_scene_duration=False,
-            rotate_mode="QUATERNION",
-            axis_forward="Z",
-            axis_up="Y",
-        )
+        bvh_operator = bpy.ops.import_anim.bvh
+        operator_properties = {
+            prop.identifier for prop in bvh_operator.get_rna_type().properties
+        }
+        import_options = {
+            "filepath": sprongmotion_cfg["bvh_path"],
+            "global_scale": 0.01,
+            "frame_start": 1,
+            "use_fps_scale": False,
+            "update_scene_fps": False,
+            "update_scene_duration": False,
+            "rotate_mode": "QUATERNION",
+            "axis_forward": "Z",
+            "axis_up": "Y",
+        }
+        # The official Blender 5 BVH add-on exposes target=ARMATURE, but
+        # some packaged/extension registrations expose a smaller property set.
+        if "target" in operator_properties:
+            import_options["target"] = "ARMATURE"
+        import_result = bvh_operator(**{
+            key: value for key, value in import_options.items()
+            if key in operator_properties
+        })
         if "FINISHED" not in import_result:
             raise RuntimeError("Blender BVH importer did not finish")
         imported_armatures = [
