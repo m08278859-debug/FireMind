@@ -29,6 +29,6 @@ def build_firemotion_prompt(user_prompt: str, output_format: str) -> str:
     else:
         raise ValueError("Unsupported FireMotion output format")
 
-    # Preserve the user's complete brief and punctuation. Add the director note separately.
-    base = prompt
-    return f"{base}; {direction}"
+    # Keep the screenplay exactly as written. Place technical direction on a
+    # separate labelled line so terminal punctuation is never doubled or lost.
+    return f"{prompt}\\n\\nDirector notes: {direction}."
