@@ -1,8 +1,8 @@
 """Deterministic screenplay-to-shot planning for FireMotion.
 
-The input is plain screenplay text, never executable code. This module turns
-scene headings, action descriptions and dialogue into a bounded shot list.
-Blender receives only this validated JSON plan and runs a fixed scene script.
+Plain text screenplays become a bounded, structured shot list. The planner
+extracts scenes, dialogue speakers, props, actions, emotional beats and camera
+language. Blender receives only this validated data, never executable code.
 """
 from __future__ import annotations
 
@@ -11,11 +11,18 @@ import re
 from typing import Any
 
 MAX_SCRIPT_CHARS = 8_000
-MAX_SHOTS = 24
+MAX_SHOTS = 32
 
 _ACTIONS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("run", re.compile(r"\b(run|runs|running|sprint|sprints)\b|бежит|побежал|мчится", re.I)),
     ("jump", re.compile(r"\b(jump|jumps|jumping|leap|leaps)\b|прыгает|подпрыг|перепрыг", re.I)),
+    ("open", re.compile(r"\b(open|opens|opening|unlock|unlocks)\b|открывает|открыл|открыть|распах", re.I)),
+    ("collect", re.compile(r"\b(pick up|collect|collects|take|takes)\b|поднимает|подобрал|берёт|взял|забирает", re.I)),
+    ("activate", re.compile(r"\b(activate|activates|press|presses|pull|pulls|switch on)\b|активирует|нажимает|нажал|включает|дёргает рычаг", re.I)),
+    ("inspect", re.compile(r"\b(inspect|inspects|examines|examines|study|studies)\b|изучает|рассматривает|осматривает|проверяет", re.I)),
+    ("climb", re.compile(r"\b(climb|climbs|climbing)\b|лезет|взбирается|карабкается", re.I)),
+    ("hide", re.compile(r"\b(hide|hides|hiding|crouch|crouches)\b|прячется|скрывается|приседает", re.I)),
+    ("sit", re.compile(r"\b(sit|sits|sitting)\b|садится|сел|сидит", re.I)),
     ("walk", re.compile(r"\b(walk|walks|walking|enter|enters|leaves)\b|ид[её]т|шагает|заходит|входит|вош[её]л|вошла|уходит", re.I)),
     ("wave", re.compile(r"\b(wave|waves|waving|hello|greet|greeting)\b|привет|машет|помах|здорова", re.I)),
     ("point", re.compile(r"\b(point|points|pointing|show|shows)\b|указывает|показывает|указал", re.I)),
@@ -36,6 +43,16 @@ _ENVIRONMENTS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("stage", re.compile(r"\b(stage|concert|spotlight)\b|концерт|софит|театр", re.I)),
     ("studio", re.compile(r"\b(studio|gaming|stream|podcast)\b|студи|игров|стрим|подкаст", re.I)),
 )
+_PROPS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("portal", re.compile(r"\b(portal|rift|gateway)\b|портал|разлом|врата", re.I)),
+    ("door", re.compile(r"\b(door|gate|entrance)\b|двер|ворот|вход", re.I)),
+    ("chest", re.compile(r"\b(chest|treasure|crate)\b|сундук|сокровищ|ящик", re.I)),
+    ("computer", re.compile(r"\b(computer|terminal|monitor|screen)\b|компьютер|терминал|монитор|экран", re.I)),
+    ("control", re.compile(r"\b(button|lever|switch|console)\b|кнопк|рычаг|переключател|пульт", re.I)),
+    ("book", re.compile(r"\b(book|diary|note|letter)\b|книг|дневник|записк|письм", re.I)),
+    ("vehicle", re.compile(r"\b(rocket|spaceship|vehicle|car)\b|ракета|космическ кораб|машин|транспорт", re.I)),
+    ("map", re.compile(r"\b(map|blueprint|plan)\b|карт[аыу]|черт[её]ж|схема", re.I)),
+)
 _SCENE_HEADING = re.compile(
     r"^(?:сцена\s*\d*\s*[:—-]?|инт\.|нат\.|ext\.|int\.|scene\s*\d+\s*[:—-]?)",
     re.I,
@@ -45,10 +62,13 @@ _DIALOGUE = re.compile(
     re.I,
 )
 _NON_DIALOGUE_LABELS = {
-    "герой", "персонаж", "действие", "описание", "камера", "место",
-    "локация", "время", "сцена", "музыка", "звук", "реплика", "диалог",
+    "персонаж", "действие", "описание", "камера", "место",
+    "локация", "время", "сцена", "музыка", "звук",
 }
-_CAMERA_SEQUENCE = ("wide", "medium", "close", "tracking", "low", "side", "overhead")
+_CAMERA_SEQUENCE = (
+    "wide", "medium", "close", "tracking", "low", "side", "overhead",
+    "over_shoulder", "crane", "orbit", "dutch",
+)
 
 
 def _clean_text(value: str, limit: int = 150) -> str:
@@ -60,24 +80,30 @@ def _clean_text(value: str, limit: int = 150) -> str:
     return (shortened or value[: limit - 1]) + "…"
 
 
-def _extract_caption(block: str) -> str:
+def _extract_dialogue(block: str) -> tuple[str, str]:
     for raw_line in block.splitlines():
         line = raw_line.strip()
         if not line:
             continue
         match = _DIALOGUE.match(line)
         if match:
-            speaker = match.group("speaker").strip().casefold()
-            if speaker not in _NON_DIALOGUE_LABELS:
-                return _clean_text(match.group("text"), 130)
-            if speaker in {"реплика", "диалог"}:
-                return _clean_text(match.group("text"), 130)
+            speaker = match.group("speaker").strip()
+            normalized = speaker.casefold()
+            text = _clean_text(match.group("text"), 130)
+            if normalized in {"реплика", "диалог"}:
+                return "", text
+            if normalized not in _NON_DIALOGUE_LABELS:
+                return _clean_text(speaker, 24), text
         if line.startswith(("—", "–")):
-            return _clean_text(line.lstrip("—– "), 130)
+            return "", _clean_text(line.lstrip("—– "), 130)
         quoted = re.search(r"[«“\"](.{2,140}?)[»”\"]", line)
         if quoted:
-            return _clean_text(quoted.group(1), 130)
-    return ""
+            return "", _clean_text(quoted.group(1), 130)
+    return "", ""
+
+
+def _extract_caption(block: str) -> str:
+    return _extract_dialogue(block)[1]
 
 
 def _split_blocks(script: str) -> list[str]:
@@ -98,8 +124,6 @@ def _split_blocks(script: str) -> list[str]:
     if current:
         blocks.append("\n".join(current))
 
-    # Ordinary prose is cut at sentence boundaries. Structured screenplay blocks
-    # keep their speaker/action lines together so dialogue remains attached.
     expanded: list[str] = []
     for block in blocks:
         if "\n" in block:
@@ -119,8 +143,72 @@ def _first_match(text: str, patterns: tuple[tuple[str, re.Pattern[str]], ...], d
     return min(matches, default=(0, default))[1]
 
 
+def _detect_props(text: str) -> list[str]:
+    matches = [
+        (match.start(), name)
+        for name, pattern in _PROPS
+        for match in [pattern.search(text)]
+        if match
+    ]
+    return [name for _, name in sorted(matches)[:2]]
+
+
+def _camera_for_shot(
+    index: int,
+    total: int,
+    action: str,
+    expression: str,
+    speaker: str,
+    environment: str,
+    seed: int,
+) -> str:
+    if index == 0 and total > 2:
+        return "wide"
+    if action in {"run", "walk", "climb"}:
+        return "tracking"
+    if action == "jump":
+        return "low"
+    if expression == "surprised" or action == "react":
+        return "close"
+    if speaker:
+        return "over_shoulder" if (seed + index) % 2 else "close"
+    if environment == "space":
+        return "crane"
+    if environment == "cave":
+        return "dutch"
+    return _CAMERA_SEQUENCE[(seed + index * 3) % len(_CAMERA_SEQUENCE)]
+
+
+def _camera_move(action: str, camera: str, speaker: str) -> str:
+    if action in {"run", "walk", "climb"}:
+        return "tracking"
+    if action == "jump":
+        return "crane_up"
+    if camera in {"close", "over_shoulder"} or speaker:
+        return "push_in"
+    if camera in {"wide", "crane"}:
+        return "reveal"
+    return "orbit"
+
+
+def _story_beat(index: int, total: int, action: str, expression: str, speaker: str, props: list[str]) -> str:
+    if index == 0:
+        return "opening"
+    if expression == "surprised" or action == "react":
+        return "reaction"
+    if props and action in {"open", "collect", "activate", "inspect"}:
+        return "interaction"
+    if speaker:
+        return "dialogue"
+    if action in {"run", "jump", "climb"}:
+        return "action"
+    if index == total - 1:
+        return "closing"
+    return "transition"
+
+
 def build_storyboard(script: str, duration_seconds: float) -> dict[str, Any]:
-    """Build a reproducible, bounded multi-shot plan from screenplay text."""
+    """Build a reproducible, screenplay-specific multi-shot plan."""
     if not isinstance(script, str) or not script.strip() or len(script) > MAX_SCRIPT_CHARS:
         raise ValueError(f"Scenario must contain 1 to {MAX_SCRIPT_CHARS} characters")
     try:
@@ -137,22 +225,28 @@ def build_storyboard(script: str, duration_seconds: float) -> dict[str, Any]:
     weights = [max(1, min(48, len(re.findall(r"\w+", chunk)))) for chunk in chunks]
     total_weight = sum(weights)
     shots: list[dict[str, Any]] = []
+    speakers: list[str] = []
     elapsed = 0.0
 
     for index, (chunk, weight) in enumerate(zip(chunks, weights)):
         start = elapsed
         shot_duration = duration - elapsed if index == len(chunks) - 1 else duration * weight / total_weight
         elapsed += shot_duration
-        camera_index = (seed + index * 3) % len(_CAMERA_SEQUENCE)
         action = _first_match(chunk, _ACTIONS, "present")
         environment = _first_match(chunk, _ENVIRONMENTS, "studio")
-        low = chunk.casefold()
+        speaker, dialogue = _extract_dialogue(chunk)
+        if speaker and speaker not in speakers:
+            speakers.append(speaker)
         expression = (
-            "surprised" if re.search(r"удив|испуг|шок|surpris|shocked", low)
-            else "happy" if re.search(r"рад|улыб|сме[её]т|happy|smil|laugh", low)
-            else "focused" if re.search(r"сосредоточ|вниматель|ищет|focused|search", low)
+            "surprised" if re.search(r"удив|испуг|шок|surpris|shocked", chunk, re.I)
+            else "happy" if re.search(r"рад|улыб|сме[её]т|happy|smil|laugh", chunk, re.I)
+            else "focused" if re.search(r"сосредоточ|вниматель|ищет|focused|search", chunk, re.I)
             else "neutral"
         )
+        props = _detect_props(chunk)
+        camera = _camera_for_shot(index, len(chunks), action, expression, speaker, environment, seed)
+        speaker_index = speakers.index(speaker) if speaker in speakers else 0
+        caption = f"{speaker}: {dialogue}" if speaker and dialogue else dialogue
         shots.append({
             "index": index + 1,
             "start_seconds": round(start, 3),
@@ -160,15 +254,23 @@ def build_storyboard(script: str, duration_seconds: float) -> dict[str, Any]:
             "duration_seconds": round(shot_duration, 3),
             "action": action,
             "environment": environment,
-            "camera": _CAMERA_SEQUENCE[camera_index],
+            "camera": camera,
+            "camera_move": _camera_move(action, camera, speaker),
             "expression": expression,
-            "caption": _extract_caption(chunk),
+            "beat": _story_beat(index, len(chunks), action, expression, speaker, props),
+            "speaker": speaker,
+            "speaker_index": speaker_index,
+            "dialogue": dialogue,
+            "caption": _clean_text(caption, 150),
+            "props": props,
         })
 
     return {
         "seed": seed,
         "shot_count": len(shots),
         "shots": shots,
+        "cast": speakers[:4],
         "unique_actions": list(dict.fromkeys(item["action"] for item in shots)),
         "unique_environments": list(dict.fromkeys(item["environment"] for item in shots)),
+        "unique_props": list(dict.fromkeys(prop for item in shots for prop in item["props"])),
     }
