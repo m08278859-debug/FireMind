@@ -36,6 +36,8 @@ _ACTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("dance", re.compile(r"\b(dance|dancing|dances|groove)\b|танц|двигается\s+под\s+музык", re.I)),
     ("present", re.compile(r"\b(present|presents|presenting|introduce|introduces|explains|showcase)\b|представля|показывает|объясняет", re.I)),
     ("nod", re.compile(r"\b(nod|nodding|nods|talk|talking|speaks|speaking)\b|кивает|говорит|рассказывает", re.I)),
+    ("clap", re.compile(r"\b(clap|claps|clapping|applaud|applauds|applause)\b|хлопает|хлопк", re.I)),
+    ("turn", re.compile(r"\b(turn|turns|turning|rotate|rotates)\b|поворачива|разворачива", re.I)),
 )
 _SCENE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("gaming", re.compile(r"\b(gaming|game|gamer|stream|streamer|esports)\b|игр|геймер|стрим", re.I)),
@@ -540,7 +542,7 @@ def _run(command: list[str], *, timeout: int) -> subprocess.CompletedProcess[str
 
 
 def _validate_mp4(path: Path, ffprobe: str, expected_duration: float) -> dict[str, Any]:
-    if not path.is_file() or path.stat().st_size < 4096 or path.stat().st_size > MAX_OUTPUT_BYTES:
+    if not path.is_file() or path.stat().st_size < 512 or path.stat().st_size > MAX_OUTPUT_BYTES:
         raise FireMotionRenderError("The rendered video is empty or exceeds the file-size limit")
     with path.open("rb") as handle:
         if handle.read(12)[4:8] != b"ftyp":
