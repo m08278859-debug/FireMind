@@ -83,6 +83,34 @@ class BlockbenchExportTests(unittest.TestCase):
             [2.9, 8.7, -5.8],
         )
 
+    def test_root_motion_is_relative_and_bounded_for_blockbench_viewport(self):
+        payload = sample_payload()
+        root_positions = (
+            [250.0, -400.0, 900.0],
+            [270.0, -380.0, 920.0],
+            [1000.0, -1400.0, 1400.0],
+        )
+        for sample, position in zip(payload["samples"], root_positions):
+            sample["bones"]["root"]["position"] = position
+
+        document = build_blockbench_document(payload)
+        root_uuid = next(
+            group["uuid"] for group in document["groups"] if group["name"] == "root"
+        )
+        root_keys = [
+            keyframe
+            for keyframe in document["animations"][0]["animators"][root_uuid]["keyframes"]
+            if keyframe["channel"] == "position"
+        ]
+        self.assertEqual(
+            [
+                [point[axis] for axis in ("x", "y", "z")]
+                for key in root_keys
+                for point in key["data_points"]
+            ],
+            [[0.0, 0.0, 0.0], [20.0, 20.0, 20.0], [64.0, -64.0, 64.0]],
+        )
+
     def test_rejects_animation_longer_than_blockbench_export_limit(self):
         with self.assertRaises(ValueError):
             build_blockbench_document(sample_payload(duration=MAX_ANIMATION_SECONDS + 0.1))
