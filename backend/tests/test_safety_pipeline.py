@@ -161,7 +161,7 @@ class ApiSafetyGateTests(unittest.TestCase):
 
     def test_firemotion_blocks_unsafe_prompt_before_rendering(self):
         with patch("main.resolve_firemotion_engine", return_value="blender-local"), \
-             patch("main.render_firemotion") as renderer:
+             patch("main.submit_job") as renderer:
             response = self.client.post(
                 "/v1/animation/generate",
                 headers=HEADERS,
@@ -170,6 +170,29 @@ class ApiSafetyGateTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 400)
         renderer.assert_not_called()
+
+    def test_firemotion_submit_returns_persistent_job_metadata(self):
+        with patch("main.resolve_firemotion_engine", return_value="blender-local"), \\
+             patch("main.firemotion_constrained_output_available", return_value=True), \\
+             patch("main.reserve_feature", return_value="reservation-123"), \\
+             patch("main.submit_job", return_value={
+                 "job_id": "a" * 32, "status": "queued",
+                 "max_video_seconds": 3600, "max_generation_seconds": 108000,
+                 "status_url": "/v1/animation/jobs/" + "a" * 32,
+                 "download_url": "/v1/animation/jobs/" + "a" * 32 + "/download",
+             }) as submit, \\
+             patch("main.start_worker"):
+            response = self.client.post(
+                "/v1/animation/generate",
+                headers=HEADERS,
+                json={"model": "firemotion", "prompt": "A friendly creator waves hello.",
+                      "duration_seconds": 3600, "output_format": "mp4"},
+            )
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.json()["max_video_seconds"], 3600)
+        self.assertEqual(response.json()["max_generation_seconds"], 108000)
+        self.assertFalse(response.json()["models_download_to_phone"])
+        submit.assert_called_once()
 
     def test_universal_model_receives_server_controlled_safety_policy(self):
         captured = {}
