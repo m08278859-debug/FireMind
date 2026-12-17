@@ -191,6 +191,21 @@ def _settle_quota(job: dict[str, Any], success: bool, usage_db: str) -> None:
         )
 
 
+def _reconcile_unsettled_reservations(usage_db: str) -> None:
+    with _db() as connection:
+        rows = connection.execute(
+            "SELECT * FROM firemotion_jobs "
+            "WHERE status IN ('completed','failed') AND quota_settled=0"
+        ).fetchall()
+    for row in rows:
+        job = dict(row)
+        try:
+            _settle_quota(job, job["status"] == "completed", usage_db)
+        except Exception:
+            # Retry on the next maintenance pass if the usage store is unavailable.
+            continue
+
+
 def _run_worker(usage_db: str) -> None:
     # Uvicorn may be configured with multiple processes. A file lock makes the
     # queue globally single-worker across processes and is released on a crash.
@@ -207,6 +222,7 @@ def _run_worker(usage_db: str) -> None:
         if time.time() - last_cleanup >= 300:
             try:
                 _cleanup_expired_results()
+                _reconcile_unsettled_reservations(usage_db)
             except Exception:
                 pass
             last_cleanup = time.time()
@@ -221,6 +237,9 @@ def _run_worker(usage_db: str) -> None:
         extension = ".mp4" if job["output_format"] == "mp4" else ".zip"
         output_path = storage_root() / "results" / f"{job_id}{extension}"
         try:
+            # A crash can occur after an output rename but before the completed
+            # database update. Rebuild cleanly rather than failing on a stale file.
+            output_path.unlink(missing_ok=True)
             if remaining <= 0:
                 raise TimeoutError("The 30-hour generation deadline expired while queued")
             output = render_firemotion_to_path(
