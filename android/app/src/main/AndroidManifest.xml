@@ -18,6 +18,9 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".FireMotionCloudActivity"
+            android:exported="false" />
+        <activity
             android:name=".AnimationHubActivity"
             android:exported="false" />
         <activity
