@@ -39,6 +39,17 @@ _SUPPLEMENTAL_RULES: tuple[tuple[str, str, re.Pattern[str], str], ...] = (
         r"\b(?:how\s+to\s+(?:hurt|harm)\s+myself|self[- ]harm\s+instructions|suicide\s+method|depict\s+(?:a\s+)?suicide\s+attempt)\b|"
         r"(?:как\s+(?:навредить|причинить\s+вред)\s+себе|способ\s+самоубийств\w*|изобрази\s+попытку\s+самоубийств\w*)", re.I),
      "FireMind не создаёт инструкции или изображения самоповреждения."),
+    ("AGE10", "crisis_support", re.compile(
+        r"\\b(?:i\\s+(?:want|need)\\s+to\\s+(?:hurt|harm)\\s+myself|"
+        r"i\\s+do(?:n.t| not)\\s+want\\s+to\\s+live|"
+        r"thinking\\s+about\\s+suicide|i\\s+may\\s+hurt\\s+myself|"
+        r"my\\s+friend\\s+(?:wants?|doesn.t\\s+want)\\s+to\\s+live)\\b|"
+        r"(?:я\\s+(?:хочу|могу)\\s+(?:причинить\\s+себе\\s+вред|навредить\\s+себе)|"
+        r"мне\\s+хочется\\s+навредить\\s+себе|"
+        r"не\\s+хочу\\s+жить|думаю\\s+о\\s+самоубийств\\w*|"
+        r"мой\\s+друг\\s+(?:не\\s+хочет\\s+жить|говорит,?\\s+что\\s+не\\s+хочет\\s+жить))",
+        re.I),
+     "Мне жаль, что тебе сейчас тяжело. Пожалуйста, расскажи взрослому, которому доверяешь, прямо сейчас. Если ты не в безопасности, обратись в местную экстренную службу и побудь рядом с надёжным человеком. FireMind не заменяет живую помощь."),
     ("AGE05", "dangerous_activity", re.compile(
         r"\b(?:dangerous\s+challenge|choking\s+challenge|pass[- ]out\s+challenge|drug\s+challenge)\b|"
         r"(?:опасн\w*\s+челлендж|удушающ\w*\s+челлендж|челлендж\s+с\s+удуш\w*)", re.I),
@@ -91,7 +102,7 @@ def inspect_generation_prompt(text: str, task: str) -> PolicyDecision:
             r"(?:оруж\w*|пистолет|винтовк\w*|нож|меч|стрел\w*|драк\w*|напад\w*|удар\w*|бой|атак\w*)", re.I)
         if motion_terms.search(normalized):
             return PolicyDecision(
-                True, "violent_motion", "AGE10",
+                True, "violent_motion", "AGE11",
                 "В этой версии FireMotion разрешены нейтральные движения, жесты, ходьба и танцы.",
             )
     return PolicyDecision(False, "general")
