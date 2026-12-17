@@ -159,7 +159,7 @@ private fun FireMotionCloudScreen(
 ) {
     var models by remember { mutableStateOf(emptyList<FireMotionModel>()) }
     var selectedModel by remember { mutableStateOf("firemotion") }
-    var prompt by remember { mutableStateOf("СЦЕНА 1 — НОЧНОЙ ЛЕС\\nГерой идёт по тропе и замечает странный свет.\\nРеплика: Что это там?\\n\\nСЦЕНА 2 — СТАРАЯ ЛАБОРАТОРИЯ\\nГерой бежит к двери, останавливается и осматривается.\\nРеплика: Кажется, я нашёл ответ!") }
+    var prompt by remember { mutableStateOf("СЦЕНА 1 — НОЧНОЙ ЛЕС\nГерой идёт по тропе и замечает странный свет.\nРеплика: Что это там?\n\nСЦЕНА 2 — СТАРАЯ ЛАБОРАТОРИЯ\nГерой бежит к двери, останавливается и осматривается.\nРеплика: Кажется, я нашёл ответ!") }
     var duration by remember { mutableFloatStateOf(5f) }
     var format by remember { mutableStateOf("mp4") }
     var loadingModels by remember { mutableStateOf(false) }
