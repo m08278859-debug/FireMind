@@ -94,6 +94,8 @@ private fun FireMindScreen() {
     var draftEndpoint by remember { mutableStateOf(endpoint) }
     var draftKey by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
+    var showClearHistoryConfirm by remember { mutableStateOf(false) }
+    var settingsError by remember { mutableStateOf("") }
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -102,7 +104,7 @@ private fun FireMindScreen() {
         mutableStateListOf(
             ChatMessage(
                 "assistant",
-                "Привет! Я FireMind — чат с моделью Fire 1. Для ответа последние сообщения отправляются на настроенный сервер. Оператор сервера технически может увидеть их. Не отправляй личные или секретные данные. Настрой адрес сервера в ⚙."
+                "Привет! Я FireMind — искусственный интеллект на базе модели Fire 1. Чтобы ответить, приложение отправляет контекст чата на настроенный сервер. Оператор сервера технически может увидеть текст. Не отправляй личные или секретные данные. Настрой HTTPS-адрес сервера в ⚙."
             )
         )
     }
@@ -248,7 +250,7 @@ private fun FireMindScreen() {
                     }
                 }
                 Text(
-                    "Сообщения отправляются на выбранный сервер. Его оператор может видеть текст. Не вводи личные и секретные данные.",
+                    "Это ИИ. Текст отправляется на выбранный сервер; его оператор может увидеть сообщения. Не отправляй личные и секретные данные.",
                     modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
                     color = Muted,
                     fontSize = 10.sp
@@ -279,13 +281,30 @@ private fun FireMindScreen() {
                         visualTransformation = PasswordVisualTransformation()
                     )
                     Text("Ключ хранится только в памяти приложения и пропадёт после его закрытия.", color = Muted, fontSize = 11.sp)
+                    Text("Передача разрешена только по HTTPS. Сейчас публичный сервер FireMind закрыт до завершения проверок безопасности и права.", color = Muted, fontSize = 11.sp)
+                    if (settingsError.isNotBlank()) {
+                        Text(settingsError, color = Color(0xFFFF8A8A), fontSize = 12.sp)
+                    }
+                    TextButton(
+                        onClick = { showClearHistoryConfirm = true },
+                        enabled = !sending
+                    ) {
+                        Text("Очистить локальную переписку", color = Color(0xFFFFA0A0))
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        endpoint = draftEndpoint.trim().trimEnd('/')
+                        val candidate = draftEndpoint.trim().trimEnd('/')
+                        val parsed = if (candidate.isBlank()) null else runCatching { URL(candidate) }.getOrNull()
+                        if (candidate.isNotBlank() && (parsed == null || parsed.protocol != "https" || parsed.host.isNullOrBlank())) {
+                            settingsError = "Укажи корректный адрес вида https://example.com. Незашифрованный HTTP запрещён."
+                            return@Button
+                        }
+                        endpoint = candidate
                         apiKey = draftKey.trim()
+                        settingsError = ""
                         prefs.edit().putString("endpoint", endpoint).apply()
                         showSettings = false
                     },
@@ -294,6 +313,31 @@ private fun FireMindScreen() {
             },
             dismissButton = {
                 TextButton(onClick = { showSettings = false }) { Text("Отмена", color = Muted) }
+            }
+        )
+    }
+
+    if (showClearHistoryConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryConfirm = false },
+            containerColor = Panel,
+            title = { Text("Очистить переписку?", color = MainText, fontWeight = FontWeight.Bold) },
+            text = { Text("Все сообщения текущего сеанса будут удалены из памяти приложения. На сервере история чата не хранится самим FireMind API, но журналы хостинга нужно проверять отдельно.", color = Muted) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        messages.clear()
+                        messages.add(ChatMessage("assistant", "Локальная переписка очищена. Сообщения хранятся только в памяти текущего сеанса."))
+                        showClearHistoryConfirm = false
+                        showSettings = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                ) { Text("Очистить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryConfirm = false }) {
+                    Text("Отмена", color = Muted)
+                }
             }
         )
     }
@@ -338,7 +382,11 @@ private fun requestFireOne(
     apiKey: String,
     history: List<ChatMessage>
 ): String {
-    val connection = (URL("${endpoint.trimEnd('/')}/v1/chat/completions").openConnection() as HttpURLConnection)
+    val baseUrl = URL(endpoint.trimEnd('/'))
+    require(baseUrl.protocol == "https" && !baseUrl.host.isNullOrBlank()) {
+        "Для защиты переписки разрешены только корректные HTTPS-адреса."
+    }
+    val connection = (URL("${baseUrl.toString().trimEnd('/')}/v1/chat/completions").openConnection() as HttpURLConnection)
     try {
         connection.requestMethod = "POST"
         connection.connectTimeout = 20_000
