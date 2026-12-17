@@ -16,10 +16,11 @@ class FireMotionPromptTests(unittest.TestCase):
         self.assertIn("stable foot contact", result)
         self.assertTrue(result.startswith("A character walks and waves."))
 
-    def test_director_note_does_not_create_an_extra_motion_sentence(self):
+    def test_director_note_preserves_the_screenplay_punctuation(self):
         result = build_firemotion_prompt("A person walks. A person waves.", "glb")
-        self.assertIn("A person walks. A person waves;", result)
-        self.assertNotIn("ending pose.", result)
+        self.assertIn("A person walks. A person waves.\\n\\nDirector notes:", result)
+        self.assertIn("stable foot contact", result)
+        self.assertTrue(result.endswith("clean settled ending pose."))
 
     def test_empty_or_overlong_prompts_are_rejected(self):
         with self.assertRaises(ValueError):
