@@ -4,6 +4,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 import main
+from model_connector import ModelRoute
 
 
 VALID_KEY = "test-key-that-is-at-least-32-characters-long"
@@ -53,6 +54,58 @@ class GatewaySecurityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         models = response.json()["data"]
         self.assertEqual(models[0]["id"], "fire-1")
+
+    def test_selected_model_is_routed_to_its_configured_worker(self):
+        captured = {}
+
+        class FakeResponse:
+            is_success = True
+
+            @staticmethod
+            def json():
+                return {
+                    "choices": [{
+                        "message": {"role": "assistant", "content": "Hello from worker two"}
+                    }]
+                }
+
+        class FakeAsyncClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return None
+
+            async def post(self, url, json, headers):
+                captured["url"] = url
+                captured["payload"] = json
+                return FakeResponse()
+
+        route = ModelRoute(
+            model_id="fire-1-secondary",
+            display_name="Fire 1 secondary",
+            provider="llama.cpp",
+            base_url="https://worker.example",
+            upstream_model="worker-model",
+            health_path=None,
+        )
+        with patch("main.FIREMIND_API_KEY", VALID_KEY), \\
+             patch("main.FIREMIND_ENV", "development"), \\
+             patch("main.get_model", return_value=route), \\
+             patch("main.httpx.AsyncClient", FakeAsyncClient):
+            response = self.client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {VALID_KEY}"},
+                json={"model": "fire-1-secondary", "messages": [{"role": "user", "content": "Hello"}]},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(captured["url"], "https://worker.example/v1/chat/completions")
+        self.assertEqual(captured["payload"]["model"], "worker-model")
+        self.assertEqual(response.json()["model"], "fire-1-secondary")
 
     def test_unknown_model_id_is_rejected(self):
         with patch("main.FIREMIND_API_KEY", VALID_KEY), patch("main.FIREMIND_ENV", "development"):
