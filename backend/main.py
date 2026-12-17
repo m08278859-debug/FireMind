@@ -291,8 +291,8 @@ async def chat_completions(
     # The 45 deterministic local rules run before any model request.
     # Six external model providers remain disabled; no prompts leave this host.
     for message in messages:
-        if message["role"] != "user":
-            continue
+        # Every history entry comes from the client and is therefore untrusted,
+        # even when the client labels it as an earlier assistant response.
         decision = inspect_chat_input(message["content"])
         if decision.blocked:
             return _blocked_response(decision.reply, decision.category)
