@@ -1,0 +1,64 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from firemotion_local import (
+    FireMotionRenderError,
+    build_scene_plan,
+    _validate_mp4,
+)
+
+
+class FireMotionLocalTests(unittest.TestCase):
+    def test_builds_creator_scene_from_neutral_prompt(self):
+        plan = build_scene_plan(
+            "Create a gaming intro where a character waves hello in a neon studio.",
+            6,
+        )
+        self.assertEqual(plan["scene"], "gaming")
+        self.assertEqual(plan["action"], "wave")
+        self.assertEqual(plan["fps"], 24)
+        self.assertEqual(plan["resolution"], [1280, 720])
+        self.assertFalse(plan["external_assets"])
+        self.assertFalse(plan["user_scripts"])
+
+    def test_blocks_unsafe_motion_prompt_using_shared_safety_pipeline(self):
+        with self.assertRaises(PermissionError):
+            build_scene_plan("Create a graphic gore animation.", 5)
+
+    def test_rejects_bad_duration(self):
+        for duration in (0, 9, "nope"):
+            with self.subTest(duration=duration):
+                with self.assertRaises(ValueError):
+                    build_scene_plan("A friendly mascot presents a new video.", duration)
+
+    def test_rejects_empty_or_overlong_prompt(self):
+        with self.assertRaises(ValueError):
+            build_scene_plan(" ", 5)
+        with self.assertRaises(ValueError):
+            build_scene_plan("x" * 1601, 5)
+
+    def test_unknown_content_falls_back_to_restricted_safe_templates(self):
+        plan = build_scene_plan("Make a beautiful professional intro.", 4)
+        self.assertEqual(plan["scene"], "studio")
+        self.assertEqual(plan["action"], "present")
+        self.assertEqual(plan["title"], "WELCOME")
+        self.assertEqual(plan["asset_policy"], "built_in_primitives_only")
+
+    def test_mp4_validator_rejects_non_media(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bad.mp4"
+            path.write_bytes(b"not an mp4")
+            with self.assertRaises(FireMotionRenderError):
+                _validate_mp4(path, "ffprobe", 4)
+
+    def test_scene_plan_does_not_include_arbitrary_prompt_text(self):
+        plan = build_scene_plan("A friendly creator introduces my new channel.", 4)
+        serialized = str(plan)
+        self.assertNotIn("my new channel", serialized)
+        self.assertIn(plan["title"], serialized)
+
+
+if __name__ == "__main__":
+    unittest.main()
