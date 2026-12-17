@@ -160,7 +160,7 @@ private fun FireMotionCloudScreen(
 ) {
     var models by remember { mutableStateOf(emptyList<FireMotionModel>()) }
     var selectedModel by remember { mutableStateOf("firemotion") }
-    var prompt by remember { mutableStateOf("СЦЕНА 1 — НОЧНОЙ ЛЕС\nГерой идёт по тропе и замечает странный свет.\nРеплика: Что это там?\n\nСЦЕНА 2 — СТАРАЯ ЛАБОРАТОРИЯ\nГерой бежит к двери, останавливается и осматривается.\nРеплика: Кажется, я нашёл ответ!") }
+    var prompt by remember { mutableStateOf("СЦЕНА 1 — НОЧНОЙ ЛЕС\nRaven: Где выход?\nNova: Смотри, впереди светится портал!\nRaven осматривает портал и осторожно подходит к нему.\n\nСЦЕНА 2 — СТАРАЯ ЛАБОРАТОРИЯ\nNova открывает дверь и осматривает компьютер.\nNova: Я нашла управление!\nRaven активирует панель, и портал за спиной начинает светиться.") }
     var duration by remember { mutableFloatStateOf(5f) }
     var format by remember { mutableStateOf("mp4") }
     var loadingModels by remember { mutableStateOf(false) }
@@ -279,7 +279,7 @@ private fun FireMotionCloudScreen(
                 maxLines = 10
             )
             Text(
-                "FireMotion разбирает сценарий на отдельные сцены: выбирает ракурсы камеры, окружение, движения, выражение лица и субтитры для реплик. Пиши отдельные сцены и диалоги — так монтаж будет отличаться от ролика к ролику. Принимается до 8000 символов; исполняемый код и внешние модели не загружаются.",
+                "Пиши сценарий как для мультфильма: «СЦЕНА 1 — место», затем действия и реплики с именами (Raven: …, Nova: …). FireMotion выделяет планы, ракурсы и движение камеры, до двух героев, выражения, встроенный реквизит (двери, порталы, сундуки, компьютеры) и субтитры. Новая история создаёт собственную раскадровку и цветовую тему. До 8000 символов; исполняемый код и внешние модели не загружаются.",
                 color = Color(0xFFADB8CA), fontSize = 11.sp
             )
 
