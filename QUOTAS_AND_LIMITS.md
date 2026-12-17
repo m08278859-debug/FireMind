@@ -25,7 +25,7 @@ Set a random, unique FIREMIND_ID_PEPPER of at least 32 characters in the server 
 
 ## Reservation API
 
-FireMotion calls reserve_feature only after authentication, request validation, prompt filtering and renderer availability checks. Successful rendering commits the reservation. Failed rendering refunds it. A persistent SQLite queue allows one Blender job to render at a time; up to two active jobs may be queued per installation. Jobs and outputs are stored in /data/firemotion on the firemind-data Docker volume. The Android app polls status and downloads results by authenticated streaming, without Base64 or whole-file RAM buffering. Completed files are deleted after 7 days.
+FireMotion calls reserve_feature only after authentication, request validation, prompt filtering and renderer availability checks. Successful rendering commits the reservation. Failed rendering refunds it. A persistent SQLite queue allows one Blender job to render at a time; up to two active jobs may be queued per installation. Jobs and outputs are stored in /data/firemotion on the firemind-data Docker volume. The job prompt is stored while queued/running, then cleared on completion/failure; pseudonymous installation ownership and job metadata remain for accounting. The Android app polls status and downloads results by authenticated streaming, without Base64 or whole-file RAM buffering. Completed files are deleted after 7 days.
 
 The backend includes atomic reservations, idempotent settlement, per-installation rate limits and persistent SQLite usage storage. These are abuse controls, not guaranteed per-person limits.
 
