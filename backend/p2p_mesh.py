@@ -331,6 +331,7 @@ def claim_job(worker_id: str) -> dict[str, Any] | None:
     now = time.time()
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        _expire_stale_jobs(conn, now)
         worker = conn.execute(
             """SELECT capabilities,last_seen FROM p2p_workers
                WHERE worker_id=? AND status='online'""",
@@ -345,6 +346,7 @@ def claim_job(worker_id: str) -> dict[str, Any] | None:
             """UPDATE p2p_jobs
                SET status=CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END,
                    error=CASE WHEN attempts >= 3 THEN 'Worker lease expired too many times' ELSE error END,
+                   last_worker_id=COALESCE(worker_id,last_worker_id),
                    worker_id=NULL,lease_until=NULL,updated_at=?
                WHERE status='running' AND lease_until<?""",
             (now, now),
