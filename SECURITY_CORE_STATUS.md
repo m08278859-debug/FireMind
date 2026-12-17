@@ -9,7 +9,7 @@
 - Supplemental teen-safety restrictions for explicit sexual content, sexual exploitation, graphic violence, self-harm, dangerous challenges, deepfakes/identity impersonation, weapon/explosive generation, substance promotion and extremist recruitment/propaganda.
 - Supportive crisis-disclosure response.
 - Authenticated API, HMAC-derived installation quota identity, request throttling, request-size limits, output-size limits and no-store response headers.
-- FireMotion fixed scene/action allowlist; no uploaded images, videos, external models, user scripts or arbitrary rendered text.
+- FireMotion fixed scene/action/environment allowlist; no uploaded images, videos, external models or executable user/Blender scripts. Screened plain-text screenplay dialogue may be rendered only as bounded captions.
 - FireMotion Blender subprocess runs with a restricted environment that does not inherit API secrets, a single-job lock, timeout and temporary-directory cleanup.
 - MP4 output validation with ffprobe: one H.264 video stream, 1280×720, 24 fps, bounded duration and size.
 - Exact file-list validation for editable project ZIPs.
