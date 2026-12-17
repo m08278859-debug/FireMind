@@ -18,7 +18,7 @@ FireMind is an Android chat client for the Fire 1 GGUF model and a separately ho
 - **FireMotion** is a separate creator-animation studio. The Android app sends prompts to the FireMind backend; Blender renders on that server, not on the phone and not on other users' devices.
 - The previous paid Replicate Kimodo/Uthana and Hugging Face Inference Providers video integrations have been removed from the current runtime.
 - FireMotion runs on the FireMind server. Android does not download model weights; it submits a background job and streams the completed file directly into the user's selected storage. The current constrained procedural 3D mascot renderer supports up to 1 hour of video and a 30-hour generation deadline.
-- The current renderer is procedural, not generative AI. Facial movement is simple blinking and mouth motion, not audio-synchronized lip-sync. Qwen/Wan/LivePortrait are a future, not-yet-connected three-model proposal.
+- The renderer parses plain-text screenplays (up to 8000 characters) into up to 24 authored beats with different camera framing, built-in environments, character actions, expressions and dialogue captions. Blender switches virtual cameras at timeline markers and builds low-poly forest/city/lab/village/cave/space dressing. It remains procedural rather than generative video AI: one stylized protagonist and repeating motion cycles are still used; full AI acting, multi-character interaction and audio lip-sync are not implemented.
 - No per-request AI-provider credits are used. The server still consumes CPU, memory, electricity and hosting resources.
 
 
@@ -41,7 +41,7 @@ These 45 rules are transparent heuristic checks, **not** 45 independent ML model
 
 - Six third-party cloud safety models: disabled. No chat prompts are silently forwarded to additional moderation providers.
 - P2P discovery and distributed inference: not implemented and not part of the current single-server design.
-- Public file-upload endpoint: not implemented. FireMotion does not accept user media or user scripts.
+- Public media/model upload endpoint: not implemented. FireMotion accepts bounded plain-text screenplay input only; it does not accept uploaded media or executable user/Blender scripts.
 - Standalone image generation and arbitrary video-provider generation: disabled. All metered image/video inference adapters and their credentials have been removed.
 - FireMotion's restricted renderer is available only when Blender and ffprobe exist on the backend, the request passes FM01–FM45 and age-appropriate filters, and the production release gate is open. The renderer uses built-in safe presets only and validates the MP4 container after rendering.
 - Deep reasoning is not connected. Image/video quota counters remain visible for compatibility but those services are not active.
@@ -112,12 +112,13 @@ Blockbench is distributed as a separate, unmodified GPL-3.0-or-later component. 
 The Animation Studio now presents one FireMotion entry. The backend automatically uses its local Blender renderer; there are no individual provider model choices.
 
 - Output: MP4 at 1280×720 and 24 fps, up to 1 hour; each queued server job has a 30-hour deadline and a 4 GiB result cap.
-- Project ZIP: includes the MP4, an editable Blender scene and storyboard JSON.
-- Built-in scenes: studio, gaming, podcast, stage and outdoor.
-- Built-in neutral actions: presenting, greeting/waving, walking, dancing, nodding, turning and clapping. Up to four recognized actions can be sequenced.
-- Safety: FM01–FM45 plus age-appropriate checks, a restricted scene/action allowlist, no uploads or arbitrary scripts, ffprobe validation, a persistent authenticated job queue, streaming downloads and temporary-workspace cleanup. Finished files are retained for 7 days.
-- Blender runs in the backend container. The Android phone is only the prompt/download interface.
-- The current renderer uses one stylized mascot and fixed assets. It is not generative AI; facial animation is limited to procedural blinks and simple mouth movement, not audio-synchronized lip-sync. It does not provide detailed custom character creation, voice/music, complex interactions or professional editing. Use the included Blender project for further manual work.
+- Scenario editor: up to 8000 characters of plain text, split into up to 24 shots with scene headings, action descriptions and dialogue.
+- The shot planner chooses per-scene action, environment, expression and camera framing. Blender uses timeline camera markers for cuts, procedural forest/city/lab/village/cave/space dressing and subtitle captions.
+- Built-in actions include walking, running, jumping, waving, pointing, dancing, clapping, reacting, turning, looking and presenting.
+- Project ZIP: includes the MP4, an editable Blender scene and the actual shot storyboard JSON.
+- Safety: FM01–FM45 plus age-appropriate checks, a restricted asset/action allowlist, no uploads or executable scripts, ffprobe validation, a persistent authenticated job queue, streaming downloads and temporary-workspace cleanup. Finished files are retained for 7 days.
+- Blender runs in the backend container. The Android phone is only the screenplay/job/download interface.
+- The current renderer still uses one stylized mascot and fixed procedural assets. It is not generative video AI and does not yet match professional creator animation quality. It now creates a per-script storyboard, multiple virtual-camera cuts, basic scene dressing, simple expressions and dialogue captions. Full custom characters, a cast of independently acting characters, high-detail environments, voice/music, audio-synced lip-sync, advanced physics and professional editing are not implemented. Use the included Blender project for further manual work.
 - Blockbench is still an optional editor; it is not the FireMotion render engine. Direct Source Filmmaker export is not supported.
 
 The former hosted integrations for Kimodo, Uthana and Wan were retired. No Replicate or Hugging Face inference credentials are accepted or needed. See FIREMOTION_CLOUD.md and MODEL_CREDITS.md.
