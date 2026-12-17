@@ -146,6 +146,11 @@ def build_scene_plan(prompt: str, duration_seconds: float) -> dict[str, Any]:
         actions = storyboard["unique_actions"][:4] or ["present"]
     action = actions[0]
     scene = next((name for name, pattern in _SCENE_PATTERNS if pattern.search(normalized)), "studio")
+    visual_style = (
+        "voxel"
+        if re.search(r"\\b(minecraft|voxel|blocky|block-style)\\b|майнкрафт|блочн|кубическ", normalized, re.I)
+        else "smooth"
+    )
 
     return {
         "schema": "firemotion.storyboard.v2",
@@ -157,7 +162,8 @@ def build_scene_plan(prompt: str, duration_seconds: float) -> dict[str, Any]:
         "actions": actions,
         "title": _ACTION_TITLES.get(action, "THE ADVENTURE"),
         "subtitle": _TITLE_BY_SCENE.get(scene, "ORIGINAL STORY"),
-        "character": "original_stylized_creator_mascot",
+        "character": "original_voxel_creator" if visual_style == "voxel" else "original_stylized_creator_mascot",
+        "visual_style": visual_style,
         "asset_policy": "built_in_primitives_only",
         "external_assets": False,
         "user_scripts": False,
@@ -182,6 +188,7 @@ with open(config_path, "r", encoding="utf-8") as handle:
     cfg = json.load(handle)
 
 FPS = int(cfg.get("fps", 24))
+VOXEL_STYLE = cfg.get("visual_style") == "voxel"
 
 # Deterministic clean scene: only Blender primitives and built-in text are used.
 bpy.ops.object.select_all(action="SELECT")
@@ -241,13 +248,19 @@ def smooth(obj):
             polygon.use_smooth = True
 
 def sphere(name, location, scale, mat, bone=None, segments=32, rings=20):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=rings, radius=1, location=location)
-    obj = bpy.context.object
+    if VOXEL_STYLE:
+        bpy.ops.mesh.primitive_cube_add(size=1, location=location)
+        obj = bpy.context.object
+        obj.scale = tuple(float(value) * 2.0 for value in scale)
+    else:
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=rings, radius=1, location=location)
+        obj = bpy.context.object
+        obj.scale = scale
     obj.name = name
-    obj.scale = scale
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     obj.data.materials.append(mat)
-    smooth(obj)
+    if not VOXEL_STYLE:
+        smooth(obj)
     if bone:
         group = obj.vertex_groups.new(name=bone)
         group.add(list(range(len(obj.data.vertices))), 1.0, "REPLACE")
@@ -574,7 +587,7 @@ scene.render.engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in {x.identif
 scene.render.resolution_x = 1280
 scene.render.resolution_y = 720
 scene.render.resolution_percentage = 100
-scene.render.fps = 24
+scene.render.fps = FPS
 scene.frame_start = 1
 scene.frame_end = int(round(cfg["duration"] * 24))
 # Blender 5.0+ gates video encoders behind media_type="VIDEO".
@@ -825,9 +838,13 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
         arm_r.rotation_euler = (0.0, -0.25 + 0.28 * math.sin(phase * 2.0), -0.2)
         fore_l.rotation_euler = (0.0, 0.1 * math.sin(phase * 2.0), 0.18)
         fore_r.rotation_euler = (0.0, -0.1 * math.sin(phase * 2.0), -0.18)
-    elif action == "walk":
-        arm_l.rotation_euler = (0.0, 0.18 * math.sin(phase * 2.0), 0.05)
-        arm_r.rotation_euler = (0.0, -0.18 * math.sin(phase * 2.0), -0.05)
+    elif action in ("walk", "run"):
+        arm_swing = 0.18 if action == "walk" else 0.34
+        forearm_swing = 0.06 if action == "walk" else 0.14
+        arm_l.rotation_euler = (0.0, arm_swing * math.sin(phase * 2.0), 0.05)
+        arm_r.rotation_euler = (0.0, -arm_swing * math.sin(phase * 2.0), -0.05)
+        fore_l.rotation_euler = (0.0, 0.0, forearm_swing * max(0.0, math.sin(phase * 2.0)))
+        fore_r.rotation_euler = (0.0, 0.0, -forearm_swing * max(0.0, -math.sin(phase * 2.0)))
     elif action == "nod":
         head.rotation_euler = (0.12 * math.sin(phase * 2.0), 0, 0)
     elif action == "turn":
