@@ -7,6 +7,12 @@ on:
     branches: [main, feature/firemind-animation-studio-only]
   workflow_dispatch:
 
+# Keep only the newest push/PR validation for this branch. GitHub's push and
+# pull_request refs are normalized to the same head branch where possible.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
