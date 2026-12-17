@@ -58,6 +58,10 @@ class SharedSafetyPipelineTests(unittest.TestCase):
         self.assertTrue(decision.blocked)
         self.assertEqual(decision.category, "crisis_support")
         self.assertIn("взрослому", decision.reply)
+        english = inspect_chat_input("I don't want to live.")
+        self.assertEqual(english.category, "crisis_support")
+        russian = inspect_chat_input("Хочу покончить с собой.")
+        self.assertEqual(russian.category, "crisis_support")
 
     def test_all_generation_prompts_pass_through_original_45_rules(self):
         for task in ("image", "video", "animation"):
