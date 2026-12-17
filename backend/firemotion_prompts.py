@@ -9,8 +9,8 @@ from __future__ import annotations
 
 def build_firemotion_prompt(user_prompt: str, output_format: str) -> str:
     prompt = user_prompt.strip()
-    if not prompt or len(prompt) > 1600:
-        raise ValueError("Prompt must contain 1 to 1600 characters")
+    if not prompt or len(prompt) > 8000:
+        raise ValueError("Scenario must contain 1 to 8000 characters")
 
     output_format = output_format.strip().lower()
     if output_format == "mp4":
