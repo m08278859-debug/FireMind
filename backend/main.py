@@ -49,7 +49,9 @@ async def privacy_and_security_headers(request: Request, call_next):
 
 def require_auth(authorization: str | None) -> None:
     # Fail closed. A missing or example key must never disable authentication.
-    if FIREMIND_API_KEY in _PLACEHOLDER_KEYS or len(FIREMIND_API_KEY) < 32:
+    if (FIREMIND_API_KEY in _PLACEHOLDER_KEYS
+            or FIREMIND_API_KEY.lower().startswith(("replace_", "replace-"))
+            or len(FIREMIND_API_KEY) < 32):
         raise HTTPException(
             status_code=503,
             detail="API authentication is not configured; inference is disabled",
