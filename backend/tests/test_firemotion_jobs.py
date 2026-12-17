@@ -74,6 +74,23 @@ class FireMotionJobStoreTests(unittest.TestCase):
                 "reservation-3",
             )
 
+    def test_queued_job_expires_after_its_thirty_hour_deadline(self):
+        job = firemotion_jobs.submit_job(
+            "install-hash-expiry",
+            "A friendly animated character waves.",
+            30,
+            "mp4",
+            "reservation-expiry",
+        )
+        with firemotion_jobs._db() as connection:
+            connection.execute(
+                "UPDATE firemotion_jobs SET deadline_at=? WHERE job_id=?",
+                (time.time() - 1, job["job_id"]),
+            )
+        status = firemotion_jobs.get_job(job["job_id"], "install-hash-expiry")
+        self.assertEqual(status["status"], "failed")
+        self.assertIn("30 часов", status["error"])
+
     def test_job_identifiers_are_strictly_validated(self):
         self.assertIsNone(firemotion_jobs.get_job("../jobs.sqlite3", "install-hash-1"))
         self.assertIsNone(firemotion_jobs.get_job("0" * 31, "install-hash-1"))
