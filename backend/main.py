@@ -493,6 +493,8 @@ def _p2p_release_enabled() -> bool:
 
 
 def _require_peer(worker_id: str | None, authorization: str | None) -> str:
+    if not _p2p_release_enabled():
+        raise HTTPException(status_code=503, detail="P2P worker access is disabled by the server operator or production release gate")
     if not worker_id or len(worker_id) > 80:
         raise HTTPException(status_code=400, detail="A valid worker ID is required")
     if not authorization or not authorization.startswith("Bearer "):
@@ -554,7 +556,9 @@ async def p2p_register_worker(
         raise HTTPException(status_code=400, detail="Expected a JSON object")
     try:
         return register_worker(payload.get("worker_name"), payload.get("capabilities"))
-    except (ValueError, RuntimeError) as exc:
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="P2P worker token hashing is not configured") from exc
+    except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)[:160]) from exc
 
 
