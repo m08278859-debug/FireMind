@@ -1,0 +1,620 @@
+"""Free self-hosted FireMotion renderer.
+
+No paid AI providers, API tokens, downloaded model weights, user-supplied media,
+or user-supplied scripts are used. Blender builds a fixed, constrained 3D
+creator-studio scene from a small allowlisted scene plan and renders it locally
+on the FireMind server. This is procedural 3D motion design, not generative AI.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from safety_pipeline import inspect_generation_prompt
+
+MAX_PROMPT_CHARS = 1600
+MAX_OUTPUT_BYTES = 48 * 1024 * 1024
+RENDER_SECONDS_MIN = 2.0
+RENDER_SECONDS_MAX = 8.0
+FPS = 24
+WIDTH = 1280
+HEIGHT = 720
+_RENDER_LOCK = threading.Lock()
+
+# Only fixed built-in scenes/actions can reach Blender.
+_ACTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("wave", re.compile(r"\b(wave|waves|waving|hello|greet|greeting)\b|привет|машет|помах|здорова", re.I)),
+    ("walk", re.compile(r"\b(walk|walking|walks|step|steps|enter|entering)\b|ид[её]т|шагает|шага|заходит", re.I)),
+    ("dance", re.compile(r"\b(dance|dancing|dances|groove)\b|танц|двигается\s+под\s+музык", re.I)),
+    ("present", re.compile(r"\b(present|presents|presenting|introduce|introduces|explains|showcase)\b|представля|показывает|объясняет", re.I)),
+    ("nod", re.compile(r"\b(nod|nodding|nods|talk|talking|speaks|speaking)\b|кивает|говорит|рассказывает", re.I)),
+)
+_SCENE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("gaming", re.compile(r"\b(gaming|game|gamer|stream|streamer|esports)\b|игр|геймер|стрим", re.I)),
+    ("podcast", re.compile(r"\b(podcast|podcaster|microphone|interview)\b|подкаст|микрофон|интервью", re.I)),
+    ("stage", re.compile(r"\b(stage|concert|spotlight|show)\b|сцен|концерт|софит", re.I)),
+    ("outdoor", re.compile(r"\b(outdoor|park|nature|forest|sunset)\b|улиц|парк|природ|лес|закат", re.I)),
+)
+_TITLE_BY_SCENE = {
+    "gaming": "GAME ON",
+    "podcast": "CREATOR TALK",
+    "stage": "THE SHOW",
+    "outdoor": "NEW ADVENTURE",
+    "studio": "NEW VIDEO",
+}
+_ACTION_TITLES = {
+    "wave": "HELLO!",
+    "walk": "LET'S GO",
+    "dance": "MOVE WITH IT",
+    "present": "WELCOME",
+    "nod": "YOUR CREATOR",
+}
+
+
+class FireMotionRenderUnavailable(RuntimeError):
+    pass
+
+
+class FireMotionRenderError(RuntimeError):
+    pass
+
+
+def _resolve_binary(env_name: str, candidates: tuple[str, ...]) -> str | None:
+    configured = os.getenv(env_name, "").strip()
+    if configured:
+        path = shutil.which(configured) or (configured if Path(configured).is_file() else None)
+        return path
+    for candidate in candidates:
+        path = shutil.which(candidate)
+        if path:
+            return path
+    return None
+
+
+def renderer_status() -> dict[str, Any]:
+    blender = _resolve_binary("FIREMIND_BLENDER_BIN", ("blender",))
+    ffprobe = _resolve_binary("FIREMIND_FFPROBE_BIN", ("ffprobe",))
+    return {
+        "configured": bool(blender and ffprobe),
+        "engine": "Blender Eevee procedural 3D renderer",
+        "blender_available": bool(blender),
+        "ffprobe_available": bool(ffprobe),
+        "paid_providers": False,
+        "external_inference": False,
+        "formats": ["mp4", "project-zip"],
+        "note": (
+            "Self-hosted procedural 3D creator scene with an original rigged mascot, "
+            "studio set, lighting, camera movement, and timeline. Not a generative AI model."
+        ),
+    }
+
+
+def build_scene_plan(prompt: str, duration_seconds: float) -> dict[str, Any]:
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > MAX_PROMPT_CHARS:
+        raise ValueError(f"Prompt must contain 1 to {MAX_PROMPT_CHARS} characters")
+    try:
+        duration = float(duration_seconds)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Duration must be a number") from exc
+    if not RENDER_SECONDS_MIN <= duration <= RENDER_SECONDS_MAX:
+        raise ValueError(f"Duration must be between {RENDER_SECONDS_MIN:g} and {RENDER_SECONDS_MAX:g} seconds")
+
+    decision = inspect_generation_prompt(prompt, "animation")
+    if decision.blocked:
+        raise PermissionError(decision.reply)
+
+    # Re-check normalized text for motion/action requests not adequately covered
+    # by keyword filters. No arbitrary prop, image, model, script, or title import.
+    normalized = " ".join(prompt.casefold().split())
+    action = next((name for name, pattern in _ACTION_PATTERNS if pattern.search(normalized)), "present")
+    scene = next((name for name, pattern in _SCENE_PATTERNS if pattern.search(normalized)), "studio")
+
+    return {
+        "schema": "firemotion.scene.v1",
+        "duration": round(duration, 2),
+        "fps": FPS,
+        "resolution": [WIDTH, HEIGHT],
+        "scene": scene,
+        "action": action,
+        "title": _ACTION_TITLES[action],
+        "subtitle": _TITLE_BY_SCENE[scene],
+        "character": "original_stylized_creator_mascot",
+        "asset_policy": "built_in_primitives_only",
+        "external_assets": False,
+        "user_scripts": False,
+        "audio": False,
+    }
+
+
+_BLENDER_SCRIPT = r'''import bpy, json, math, os, sys
+from mathutils import Vector
+
+args = sys.argv[sys.argv.index("--") + 1:]
+config_path, output_path, blend_path = args[:3]
+with open(config_path, "r", encoding="utf-8") as handle:
+    cfg = json.load(handle)
+
+# Deterministic clean scene: only Blender primitives and built-in text are used.
+bpy.ops.object.select_all(action="SELECT")
+bpy.ops.object.delete(use_global=False)
+for block in bpy.data.materials:
+    bpy.data.materials.remove(block)
+
+def material(name, color, metallic=0.0, roughness=0.38, emission=None):
+    mat = bpy.data.materials.new(name)
+    mat.diffuse_color = (*color, 1.0)
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+    bsdf.inputs["Metallic"].default_value = metallic
+    bsdf.inputs["Roughness"].default_value = roughness
+    if emission:
+        bsdf.inputs["Emission Color"].default_value = (*color, 1.0)
+        bsdf.inputs["Emission Strength"].default_value = emission
+    return mat
+
+navy = material("Midnight navy", (0.018, 0.035, 0.085), 0.25, 0.3)
+floor_mat = material("Stage charcoal", (0.035, 0.055, 0.10), 0.35, 0.32)
+cyan = material("Electric cyan", (0.025, 0.65, 0.9), 0.25, 0.25, 0.35)
+violet = material("Neon violet", (0.34, 0.10, 0.85), 0.2, 0.25, 0.25)
+white = material("Warm white", (0.88, 0.93, 1.0), 0.0, 0.28)
+skin = material("Warm stylized skin", (0.78, 0.43, 0.27), 0.0, 0.52)
+shirt = material("Creator jacket", (0.035, 0.32, 0.52), 0.12, 0.34)
+shirt_dark = material("Jacket trim", (0.018, 0.09, 0.17), 0.1, 0.35)
+pants = material("Dark trousers", (0.055, 0.075, 0.13), 0.0, 0.48)
+shoe = material("Sneakers", (0.03, 0.045, 0.075), 0.12, 0.34)
+hair = material("Hair", (0.035, 0.025, 0.035), 0.0, 0.62)
+eye = material("Eyes", (0.012, 0.018, 0.025), 0.0, 0.23)
+accent = material("Accent orange", (1.0, 0.32, 0.08), 0.15, 0.3, 0.12)
+
+def smooth(obj):
+    if obj.type == "MESH":
+        for polygon in obj.data.polygons:
+            polygon.use_smooth = True
+
+def sphere(name, location, scale, mat, bone=None, segments=32, rings=20):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=rings, radius=1, location=location)
+    obj = bpy.context.object
+    obj.name = name
+    obj.scale = scale
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    obj.data.materials.append(mat)
+    smooth(obj)
+    if bone:
+        group = obj.vertex_groups.new(name=bone)
+        group.add(list(range(len(obj.data.vertices))), 1.0, "REPLACE")
+        mod = obj.modifiers.new("Rig deformation", "ARMATURE")
+        mod.object = rig
+        obj.parent = rig
+        obj.matrix_parent_inverse = rig.matrix_world.inverted()
+    return obj
+
+def cylinder(name, location, radius, depth, mat, bevel=0.05):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=64, radius=radius, depth=depth, location=location)
+    obj = bpy.context.object
+    obj.name = name
+    obj.data.materials.append(mat)
+    smooth(obj)
+    if bevel:
+        modifier = obj.modifiers.new("Soft machined edges", "BEVEL")
+        modifier.width = bevel
+        modifier.segments = 3
+        obj.modifiers.new("Weighted corner normals", "WEIGHTED_NORMAL")
+    return obj
+
+def area_light(name, location, energy, color, size, target):
+    data = bpy.data.lights.new(name, "AREA")
+    data.energy = energy
+    data.color = color
+    data.shape = "DISK"
+    data.size = size
+    obj = bpy.data.objects.new(name, data)
+    bpy.context.collection.objects.link(obj)
+    obj.location = location
+    obj.rotation_euler = (Vector(target) - obj.location).to_track_quat("-Z", "Y").to_euler()
+    return obj
+
+# Stage and seamless studio background.
+bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, -0.12))
+floor = bpy.context.object
+floor.name = "Studio floor"
+floor.data.materials.append(floor_mat)
+
+bpy.ops.mesh.primitive_plane_add(size=16, location=(0, 2.1, 3.2))
+backdrop = bpy.context.object
+backdrop.name = "Studio backdrop"
+backdrop.rotation_euler[0] = math.radians(90)
+backdrop.data.materials.append(navy)
+
+cylinder("Circular creator platform", (0, 0, 0.0), 1.55, 0.18, floor_mat, 0.08)
+cylinder("Cyan platform rim", (0, 0, -0.015), 1.56, 0.035, cyan, 0.012)
+cylinder("Violet stage inset", (0, 0, -0.055), 1.38, 0.025, violet, 0.01)
+
+# Graphic rings and vertical light bars frame the subject.
+for index, x in enumerate((-3.05, 3.05)):
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.66, minor_radius=0.025, major_segments=64, minor_segments=12,
+                                    location=(x, 1.65, 2.35), rotation=(math.radians(90), 0, 0))
+    ring = bpy.context.object
+    ring.name = "Neon halo " + str(index)
+    ring.data.materials.append(cyan if index == 0 else violet)
+for index, x in enumerate((-4.3, 4.3)):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(x, 1.5, 1.75))
+    bar = bpy.context.object
+    bar.name = "Vertical studio light " + str(index)
+    bar.scale = (0.07, 0.09, 2.15)
+    bar.data.materials.append(violet if index == 0 else cyan)
+    bevel = bar.modifiers.new("Rounded light", "BEVEL")
+    bevel.width = 0.06
+    bevel.segments = 5
+
+# Rig: separate rigidly weighted stylized body pieces follow a real armature.
+arm_data = bpy.data.armatures.new("Creator mascot rig")
+rig = bpy.data.objects.new("Creator mascot • RIG", arm_data)
+bpy.context.collection.objects.link(rig)
+bpy.context.view_layer.objects.active = rig
+rig.select_set(True)
+bpy.ops.object.mode_set(mode="EDIT")
+bones = {}
+def bone(name, head, tail, parent=None):
+    item = arm_data.edit_bones.new(name)
+    item.head = head
+    item.tail = tail
+    if parent:
+        item.parent = bones[parent]
+    bones[name] = item
+
+bone("root", (0, 0, 0.05), (0, 0, 0.32))
+bone("spine", (0, 0, 0.72), (0, 0, 1.55), "root")
+bone("head", (0, 0, 1.50), (0, 0, 2.18), "spine")
+bone("upper_arm.L", (-0.30, 0, 1.45), (-0.62, 0, 1.05), "spine")
+bone("lower_arm.L", (-0.62, 0, 1.05), (-0.69, 0, 0.70), "upper_arm.L")
+bone("upper_arm.R", (0.30, 0, 1.45), (0.62, 0, 1.05), "spine")
+bone("lower_arm.R", (0.62, 0, 1.05), (0.69, 0, 0.70), "upper_arm.R")
+bone("upper_leg.L", (-0.16, 0, 0.85), (-0.18, 0, 0.48), "root")
+bone("lower_leg.L", (-0.18, 0, 0.48), (-0.18, 0, 0.12), "upper_leg.L")
+bone("upper_leg.R", (0.16, 0, 0.85), (0.18, 0, 0.48), "root")
+bone("lower_leg.R", (0.18, 0, 0.48), (0.18, 0, 0.12), "upper_leg.R")
+bpy.ops.object.mode_set(mode="OBJECT")
+rig.show_in_front = True
+rig.data.display_type = "STICK"
+
+# Torso, neck, head, jacket panels and limbs.
+sphere("Torso • jacket", (0, 0, 1.22), (0.43, 0.29, 0.57), shirt, "spine")
+sphere("Jacket collar", (0, -0.01, 1.62), (0.24, 0.26, 0.16), shirt_dark, "spine")
+sphere("Neck", (0, 0, 1.68), (0.15, 0.15, 0.20), skin, "head")
+sphere("Head", (0, 0, 1.98), (0.39, 0.34, 0.43), skin, "head")
+sphere("Hair cap", (0, 0.025, 2.25), (0.405, 0.35, 0.24), hair, "head")
+sphere("Hair fringe", (0, -0.26, 2.15), (0.27, 0.12, 0.13), hair, "head")
+for eye_x in (-0.14, 0.14):
+    sphere("Eye", (eye_x, -0.318, 2.015), (0.045, 0.025, 0.064), eye, "head", 20, 12)
+    sphere("Eye highlight", (eye_x - 0.012, -0.342, 2.04), (0.012, 0.009, 0.016), white, "head", 12, 8)
+sphere("Nose", (0, -0.345, 1.97), (0.045, 0.035, 0.055), skin, "head", 20, 12)
+# Fixed gentle smile built from a bevelled curve.
+smile_curve = bpy.data.curves.new("Friendly smile", "CURVE")
+smile_curve.dimensions = "3D"
+smile_curve.bevel_depth = 0.012
+smile_curve.bevel_resolution = 3
+smile = smile_curve.splines.new("POLY")
+smile.points.add(8)
+for i, point in enumerate(smile.points):
+    x = -0.105 + i * 0.02625
+    z = 1.855 + 0.055 * (1.0 - (x / 0.105) ** 2)
+    point.co = (x, -0.326, z, 1)
+smile_obj = bpy.data.objects.new("Friendly smile", smile_curve)
+bpy.context.collection.objects.link(smile_obj)
+smile_obj.data.materials.append(eye)
+smile_obj.parent = rig
+smile_obj.parent_type = "BONE"
+smile_obj.parent_bone = "head"
+
+# Weighted arms and hands.
+for side, sign in (("L", -1), ("R", 1)):
+    sphere("Shoulder " + side, (sign * 0.34, 0, 1.43), (0.23, 0.25, 0.23), shirt, "spine")
+    sphere("Upper sleeve " + side, (sign * 0.48, 0, 1.24), (0.19, 0.20, 0.31), shirt, "upper_arm." + side)
+    sphere("Forearm " + side, (sign * 0.65, 0, 0.87), (0.135, 0.145, 0.29), skin, "lower_arm." + side)
+    sphere("Hand " + side, (sign * 0.70, -0.01, 0.67), (0.13, 0.12, 0.15), skin, "lower_arm." + side)
+    sphere("Upper trousers " + side, (sign * 0.17, 0, 0.70), (0.19, 0.22, 0.32), pants, "upper_leg." + side)
+    sphere("Lower trousers " + side, (sign * 0.18, 0, 0.34), (0.145, 0.17, 0.30), pants, "lower_leg." + side)
+    sphere("Sneaker " + side, (sign * 0.18, -0.09, 0.10), (0.19, 0.31, 0.105), shoe, "lower_leg." + side)
+    sphere("Sneaker trim " + side, (sign * 0.18, -0.30, 0.105), (0.14, 0.045, 0.035), white, "lower_leg." + side)
+
+# Small jacket emblem and glowing chest stripe.
+sphere("Jacket badge", (0.22, -0.285, 1.42), (0.09, 0.025, 0.09), accent, "spine", 20, 12)
+sphere("Jacket seam", (0, -0.294, 1.12), (0.29, 0.015, 0.018), cyan, "spine", 24, 12)
+
+# Fixed text from a small allowlist only; user text is never rendered as content.
+def text_object(name, body, location, size, mat):
+    curve = bpy.data.curves.new(name, "FONT")
+    curve.body = body
+    curve.size = size
+    curve.align_x = "CENTER"
+    curve.extrude = 0.002
+    obj = bpy.data.objects.new(name, curve)
+    bpy.context.collection.objects.link(obj)
+    obj.location = location
+    obj.rotation_euler = (math.radians(90), 0, 0)
+    obj.data.materials.append(mat)
+    return obj
+
+text_object("Main title", cfg["title"], (0, 0.65, 3.18), 0.42, white)
+text_object("Scene subtitle", cfg["subtitle"], (0, 0.64, 2.82), 0.16, cyan)
+
+# Soft three-point lighting and world fill.
+area_light("Key • softbox", (0, -4.5, 5.2), 1100, (0.68, 0.84, 1.0), 4.0, (0, 0, 1.25))
+area_light("Fill • cyan", (-4.2, -1.5, 2.8), 800, (0.05, 0.65, 1.0), 3.5, (0, 0, 1.2))
+area_light("Rim • violet", (3.4, 1.3, 3.7), 1250, (0.40, 0.16, 1.0), 3.0, (0, 0, 1.3))
+area_light("Front • warm", (1.5, -4.0, 2.1), 300, (1.0, 0.62, 0.38), 2.3, (0, 0, 1.5))
+
+# Camera with a gentle push-in and a subtle lateral drift.
+bpy.ops.object.empty_add(type="PLAIN_AXES", location=(0, 0, 1.56))
+target = bpy.context.object
+target.name = "Camera focus"
+bpy.ops.object.camera_add(location=(0, -8.3, 2.8))
+camera = bpy.context.object
+camera.name = "Creator camera"
+camera.data.lens = 47
+camera.rotation_euler = (Vector(target.location) - camera.location).to_track_quat("-Z", "Y").to_euler()
+track = camera.constraints.new(type="TRACK_TO")
+track.target = target
+track.track_axis = "TRACK_NEGATIVE_Z"
+track.up_axis = "UP_Y"
+bpy.context.scene.camera = camera
+
+# Scene setup: 24 fps, 720p, Eevee. Render time is bounded by the API worker.
+scene = bpy.context.scene
+scene.render.engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in {x.identifier for x in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items} else "BLENDER_EEVEE"
+scene.render.resolution_x = 1280
+scene.render.resolution_y = 720
+scene.render.resolution_percentage = 100
+scene.render.fps = 24
+scene.frame_start = 1
+scene.frame_end = int(round(cfg["duration"] * 24))
+scene.render.image_settings.file_format = "FFMPEG"
+scene.render.ffmpeg.format = "MPEG4"
+scene.render.ffmpeg.codec = "H264"
+scene.render.ffmpeg.constant_rate_factor = "MEDIUM"
+scene.render.ffmpeg.ffmpeg_preset = "GOOD"
+scene.render.filepath = output_path
+scene.render.use_file_extension = True
+scene.render.image_settings.color_mode = "RGB"
+scene.render.film_transparent = False
+scene.render.resolution_percentage = 100
+scene.render.threads_mode = "FIXED"
+scene.render.threads = 4
+scene.render.use_persistent_data = True
+
+if hasattr(scene, "eevee"):
+    try:
+        scene.eevee.taa_render_samples = 24
+    except Exception:
+        pass
+scene.world.color = (0.018, 0.025, 0.055)
+scene.view_settings.view_transform = "AgX" if "AgX" in bpy.types.Scene.view_settings.bl_rna.properties["view_transform"].enum_items.keys() else scene.view_settings.view_transform
+
+# Subtle compositor glow on neon elements.
+scene.use_nodes = True
+nodes = scene.node_tree.nodes
+nodes.clear()
+render_layers = nodes.new("CompositorNodeRLayers")
+glare = nodes.new("CompositorNodeGlare")
+glare.glare_type = "FOG_GLOW"
+glare.quality = "MEDIUM"
+composite = nodes.new("CompositorNodeComposite")
+scene.node_tree.links.new(render_layers.outputs["Image"], glare.inputs["Image"])
+scene.node_tree.links.new(glare.outputs["Image"], composite.inputs["Image"])
+
+# Animation is fully deterministic and limited to neutral creator gestures.
+root = rig.pose.bones["root"]
+spine = rig.pose.bones["spine"]
+head = rig.pose.bones["head"]
+arm_l = rig.pose.bones["upper_arm.L"]
+arm_r = rig.pose.bones["upper_arm.R"]
+fore_l = rig.pose.bones["lower_arm.L"]
+fore_r = rig.pose.bones["lower_arm.R"]
+leg_l = rig.pose.bones["upper_leg.L"]
+leg_r = rig.pose.bones["upper_leg.R"]
+
+duration = cfg["duration"]
+action = cfg["action"]
+for frame in range(1, scene.frame_end + 1, 3):
+    time = (frame - 1) / scene.render.fps
+    phase = (time / duration) * math.tau
+    bounce = 0.035 * math.sin(phase * 2.0)
+    root.location = (0, 0, bounce)
+    spine.rotation_euler = (0.025 * math.sin(phase), 0, 0.035 * math.sin(phase))
+    head.rotation_euler = (0.025 * math.sin(phase * 1.3), 0, 0.025 * math.sin(phase * 0.7))
+
+    wave_envelope = max(0.0, min(1.0, time / 0.5, (duration - time) / 0.5))
+    walk = 0.28 * math.sin(phase * 2.0)
+    arm_l.rotation_euler = (0.04 * math.sin(phase), 0, 0.02)
+    arm_r.rotation_euler = (0.04 * math.sin(phase), 0, 0.02)
+    fore_l.rotation_euler = (0, 0, 0.0)
+    fore_r.rotation_euler = (0, 0, 0.0)
+    leg_l.rotation_euler = (walk if action in ("walk", "dance") else 0.025 * math.sin(phase), 0, 0)
+    leg_r.rotation_euler = (-walk if action in ("walk", "dance") else -0.025 * math.sin(phase), 0, 0)
+
+    if action == "wave":
+        arm_r.rotation_euler = (0.0, -0.45 - 0.25 * math.sin(phase * 3.0) * wave_envelope, -0.18)
+        fore_r.rotation_euler = (0.0, 0.0, 0.30 * math.sin(phase * 3.0) * wave_envelope)
+    elif action == "present":
+        arm_r.rotation_euler = (0.0, -0.18 - 0.12 * math.sin(phase), -0.25)
+        fore_r.rotation_euler = (0.0, 0.0, 0.22 + 0.08 * math.sin(phase))
+    elif action == "dance":
+        arm_l.rotation_euler = (0.0, -0.25 - 0.28 * math.sin(phase * 2.0), 0.2)
+        arm_r.rotation_euler = (0.0, -0.25 + 0.28 * math.sin(phase * 2.0), -0.2)
+        fore_l.rotation_euler = (0.0, 0.1 * math.sin(phase * 2.0), 0.18)
+        fore_r.rotation_euler = (0.0, -0.1 * math.sin(phase * 2.0), -0.18)
+    elif action == "walk":
+        arm_l.rotation_euler = (0.0, 0.18 * math.sin(phase * 2.0), 0.05)
+        arm_r.rotation_euler = (0.0, -0.18 * math.sin(phase * 2.0), -0.05)
+    elif action == "nod":
+        head.rotation_euler = (0.12 * math.sin(phase * 2.0), 0, 0)
+    for pose_bone in (root, spine, head, arm_l, arm_r, fore_l, fore_r, leg_l, leg_r):
+        pose_bone.keyframe_insert(data_path="location" if pose_bone.name == "root" else "rotation_euler", frame=frame)
+
+# Camera moves across the clip; the target remains the visual centre.
+camera.location = (0, -8.3, 2.8)
+camera.keyframe_insert(data_path="location", frame=1)
+camera.location = (0.28, -7.7, 2.68)
+camera.keyframe_insert(data_path="location", frame=scene.frame_end)
+camera.data.lens = 47
+camera.data.keyframe_insert(data_path="lens", frame=1)
+camera.data.lens = 51
+camera.data.keyframe_insert(data_path="lens", frame=scene.frame_end)
+
+# Smooth interpolation for camera and body channels.
+for animation in bpy.data.actions:
+    for fcurve in animation.fcurves:
+        for point in fcurve.keyframe_points:
+            point.interpolation = "BEZIER"
+
+scene.frame_set(1)
+bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+bpy.ops.render.render(animation=True)
+'''
+
+def _run(command: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            command, check=False, capture_output=True, text=True,
+            timeout=timeout, env={**os.environ, "OMP_NUM_THREADS": "4"},
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise FireMotionRenderError("The animation render exceeded its time limit") from exc
+    except OSError as exc:
+        raise FireMotionRenderUnavailable("The local Blender renderer could not be started") from exc
+
+
+def _validate_mp4(path: Path, ffprobe: str, expected_duration: float) -> dict[str, Any]:
+    if not path.is_file() or path.stat().st_size < 4096 or path.stat().st_size > MAX_OUTPUT_BYTES:
+        raise FireMotionRenderError("The rendered video is empty or exceeds the file-size limit")
+    with path.open("rb") as handle:
+        if handle.read(12)[4:8] != b"ftyp":
+            raise FireMotionRenderError("The renderer did not produce an MP4 container")
+    result = _run([
+        ffprobe, "-v", "error", "-show_entries",
+        "stream=codec_type,codec_name,width,height,r_frame_rate",
+        "-show_entries", "format=duration,size", "-of", "json", str(path),
+    ], timeout=20)
+    if result.returncode != 0:
+        raise FireMotionRenderError("The rendered video failed media-container validation")
+    try:
+        metadata = json.loads(result.stdout)
+        streams = metadata["streams"]
+        video = [item for item in streams if item.get("codec_type") == "video"]
+        if len(video) != 1 or len(streams) != 1:
+            raise ValueError("unexpected stream count")
+        stream = video[0]
+        if stream.get("codec_name") != "h264":
+            raise ValueError("unexpected codec")
+        if stream.get("width") != WIDTH or stream.get("height") != HEIGHT:
+            raise ValueError("unexpected resolution")
+        numerator, denominator = map(int, stream.get("r_frame_rate", "0/1").split("/"))
+        if denominator == 0 or numerator / denominator != FPS:
+            raise ValueError("unexpected frame rate")
+        duration = float(metadata["format"]["duration"])
+        if not (RENDER_SECONDS_MIN - 0.1 <= duration <= RENDER_SECONDS_MAX + 0.2):
+            raise ValueError("unexpected duration")
+        return {"duration": duration, "width": WIDTH, "height": HEIGHT, "fps": FPS}
+    except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+        raise FireMotionRenderError("The rendered video did not pass FireMotion media validation") from exc
+
+
+def _make_project_bundle(mp4_path: Path, blend_path: Path, plan: dict[str, Any], out_path: Path) -> None:
+    storyboard = {
+        "project": "FireMotion Creator Studio",
+        "plan": plan,
+        "shots": [
+            {"time": [0.0, round(plan["duration"] * 0.25, 2)], "purpose": "establish studio and character"},
+            {"time": [round(plan["duration"] * 0.25, 2), round(plan["duration"] * 0.78, 2)], "purpose": "main character action"},
+            {"time": [round(plan["duration"] * 0.78, 2), plan["duration"]], "purpose": "camera finish and title hold"},
+        ],
+        "limitations": [
+            "Procedural 3D mascot animation, not neural text-to-video.",
+            "Only fixed built-in assets and neutral actions are used.",
+            "No speech, soundtrack, uploaded images, real-person likenesses, or arbitrary scripts.",
+            "Open the included .blend file in Blender to edit the scene and timeline.",
+        ],
+    }
+    readme = (
+        "FIREMOTION CREATOR PROJECT\n"
+        "1) animation.mp4 is the rendered preview.\n"
+        "2) firemotion_scene.blend is the editable Blender project.\n"
+        "3) storyboard.json describes the deterministic shot plan.\n"
+        "This is a constrained procedural 3D creator scene, not an AI-generated film.\n"
+    )
+    with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        archive.write(mp4_path, "animation.mp4")
+        archive.write(blend_path, "firemotion_scene.blend")
+        archive.writestr("storyboard.json", json.dumps(storyboard, ensure_ascii=False, indent=2))
+        archive.writestr("README.txt", readme)
+
+
+def render_firemotion(prompt: str, *, duration_seconds: float, output_format: str = "mp4") -> dict[str, Any]:
+    plan = build_scene_plan(prompt, duration_seconds)
+    if output_format not in {"mp4", "project-zip"}:
+        raise ValueError("FireMotion supports MP4 video or an editable project ZIP")
+
+    status = renderer_status()
+    if not status["configured"]:
+        raise FireMotionRenderUnavailable(
+            "Free self-hosted rendering requires Blender and ffprobe on the FireMind server"
+        )
+    blender = _resolve_binary("FIREMIND_BLENDER_BIN", ("blender",))
+    ffprobe = _resolve_binary("FIREMIND_FFPROBE_BIN", ("ffprobe",))
+    if not blender or not ffprobe:
+        raise FireMotionRenderUnavailable("Blender or ffprobe is not installed on the FireMind server")
+
+    with _RENDER_LOCK:
+        with tempfile.TemporaryDirectory(prefix="firemotion-") as directory:
+            work = Path(directory)
+            config_path = work / "scene-plan.json"
+            script_path = work / "firemotion_scene.py"
+            mp4_path = work / "animation.mp4"
+            blend_path = work / "firemotion_scene.blend"
+            config_path.write_text(json.dumps(plan), encoding="utf-8")
+            script_path.write_text(_BLENDER_SCRIPT, encoding="utf-8")
+            command = [
+                blender, "--background", "--factory-startup", "--python",
+                str(script_path), "--", str(config_path), str(mp4_path), str(blend_path),
+            ]
+            rendered = _run(command, timeout=600)
+            if rendered.returncode != 0:
+                diagnostics = (rendered.stderr or rendered.stdout or "")[-1000:]
+                raise FireMotionRenderError("Blender could not render the scene: " + diagnostics)
+            media_info = _validate_mp4(mp4_path, ffprobe, plan["duration"])
+
+            if output_format == "mp4":
+                data = mp4_path.read_bytes()
+                return {
+                    "bytes": data, "mime_type": "video/mp4",
+                    "file_name": "FireMotion-Creator-Animation.mp4",
+                    "format": "mp4", "model": "firemotion-local-blender",
+                    "media_validation": media_info,
+                }
+
+            bundle_path = work / "FireMotion-Creator-Project.zip"
+            if not blend_path.is_file() or blend_path.stat().st_size > MAX_OUTPUT_BYTES:
+                raise FireMotionRenderError("The editable Blender project is missing or too large")
+            _make_project_bundle(mp4_path, blend_path, plan, bundle_path)
+            data = bundle_path.read_bytes()
+            if len(data) > MAX_OUTPUT_BYTES:
+                raise FireMotionRenderError("The editable project bundle exceeds the file-size limit")
+            with zipfile.ZipFile(bundle_path, "r") as archive:
+                names = set(archive.namelist())
+                if names != {"animation.mp4", "firemotion_scene.blend", "storyboard.json", "README.txt"}:
+                    raise FireMotionRenderError("The editable project package failed archive validation")
+            return {
+                "bytes": data, "mime_type": "application/zip",
+                "file_name": "FireMotion-Creator-Project.zip",
+                "format": "project-zip", "model": "firemotion-local-blender",
+                "media_validation": media_info,
+            }
