@@ -515,6 +515,7 @@ scene.node_tree.links.new(glare.outputs["Image"], composite.inputs["Image"])
 
 # Cinematic shot list: marker-driven camera cuts, controlled dolly moves,
 # scene dressing changes and authored dialogue captions.
+duration = cfg["duration"]
 shots = cfg.get("shots") or [{
     "index": 1, "start_seconds": 0.0, "end_seconds": duration,
     "duration_seconds": duration, "action": cfg.get("action", "present"),
