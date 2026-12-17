@@ -78,7 +78,7 @@ class HuggingFaceCatalogTests(unittest.IsolatedAsyncioTestCase):
             route = await self.catalog.get_route("hf:Qwen/Qwen2.5-7B-Instruct")
 
         self.assertIsNotNone(route)
-        self.assertEqual(route.base_url, "https://router.huggingface.co/v1")
+        self.assertEqual(route.base_url, "https://router.huggingface.co")
         self.assertEqual(route.upstream_model, "Qwen/Qwen2.5-7B-Instruct")
         self.assertEqual(route.api_key_env, "HF_TOKEN")
         self.assertIsNone(route.health_path)
