@@ -18,6 +18,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
+import org.json.JSONObject
 
 class AnimationActivity : ComponentActivity() {
     private data class PendingExport(
@@ -113,6 +114,7 @@ class AnimationActivity : ComponentActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 view?.evaluateJavascript(EXPORT_BRIDGE_SCRIPT, null)
+                if (view != null) injectPendingMotion(view)
             }
         }
 
@@ -142,6 +144,96 @@ class AnimationActivity : ComponentActivity() {
                 }
             }
         })
+    }
+
+    private fun injectPendingMotion(target: WebView) {
+        val animationJson = intent.getStringExtra(EXTRA_BEDROCK_ANIMATION_JSON) ?: return
+        val skeletonJson = intent.getStringExtra(EXTRA_MOTION_SKELETON_JSON) ?: return
+        // Consume once: returning from the editor must not duplicate the clip.
+        intent.removeExtra(EXTRA_BEDROCK_ANIMATION_JSON)
+        intent.removeExtra(EXTRA_MOTION_SKELETON_JSON)
+
+        val animationLiteral = JSONObject.quote(animationJson)
+        val skeletonLiteral = JSONObject.quote(skeletonJson)
+        val script = """
+            (function () {
+              const report = (ok, message) => {
+                try { window.FireMindNative?.importResult(!!ok, String(message || '')); } catch (_) {}
+              };
+              try {
+                const skeleton = JSON.parse($skeletonLiteral);
+                const animationContent = $animationLiteral;
+                const names = skeleton.names || [];
+                const parents = skeleton.parents || [];
+                const offsets = skeleton.restOffsets || [];
+                if (names.length !== 22 || parents.length !== names.length || offsets.length !== names.length * 3) {
+                  throw new Error('Формат скелета FireMotion не прошёл проверку.');
+                }
+                if (!window.Group || !window.Cube || !window.AnimationCodec?.codecs?.bedrock) {
+                  throw new Error('В этой версии Blockbench не найден редактор костей/анимаций.');
+                }
+
+                const existing = new Map((window.Group.all || []).map(group => [group.name.toLowerCase(), group]));
+                const groups = new Array(names.length);
+                const world = new Array(names.length);
+                const scale = 16.0;
+
+                for (let i = 0; i < names.length; i++) {
+                  const parentIndex = Number(parents[i]);
+                  const local = offsets.slice(i * 3, i * 3 + 3).map(v => Number(v) || 0);
+                  const parentWorld = parentIndex >= 0 ? world[parentIndex] : [0, 0, 0];
+                  world[i] = parentWorld.map((v, axis) => v + local[axis]);
+
+                  let group = existing.get(String(names[i]).toLowerCase());
+                  if (!group) {
+                    const origin = world[i].map(v => v * scale);
+                    group = new window.Group({
+                      name: names[i],
+                      origin: origin,
+                      rotation: [0, 0, 0],
+                      shade: true
+                    });
+                    group.addTo(parentIndex >= 0 ? groups[parentIndex] : 'root').init();
+
+                    let thickness;
+                    const name = String(names[i]).toLowerCase();
+                    if (name === 'head') thickness = [5.5, 6.5, 5.5];
+                    else if (name.startsWith('spine') || name === 'pelvis') thickness = [5.5, 4.5, 3.5];
+                    else if (name.includes('shoulder') || name.includes('hip')) thickness = [3.2, 3.2, 3.2];
+                    else thickness = [2.4, 2.4, 2.4];
+
+                    const from = local.map((v, axis) => Math.min(0, -v * scale) - thickness[axis] / 2);
+                    const to = local.map((v, axis) => Math.max(0, -v * scale) + thickness[axis] / 2);
+                    if (parentIndex < 0) {
+                      from.splice(0, 3, -3.2, -2.2, -2.2);
+                      to.splice(0, 3, 3.2, 2.2, 2.2);
+                    }
+                    new window.Cube({
+                      name: names[i] + '_firemotion_shape',
+                      from: from,
+                      to: to,
+                      origin: [0, 0, 0],
+                      inflate: 0.08
+                    }).addTo(group).init();
+                    existing.set(String(names[i]).toLowerCase(), group);
+                  }
+                  groups[i] = group;
+                }
+
+                const codec = window.AnimationCodec.codecs.bedrock;
+                const loaded = codec.loadFile({
+                  path: 'FireMotion/SprongMotion.animation.json',
+                  content: animationContent
+                });
+                if (!loaded || !loaded.length) throw new Error('Blockbench не смог импортировать анимацию.');
+                loaded[0].select();
+                report(true, 'FireMotion импортирован. Добавлен или найден скелет из 22 костей; клип открыт на таймлайне.');
+              } catch (error) {
+                report(false, error && error.message ? error.message : 'Не удалось импортировать FireMotion.');
+              }
+            })();
+        """.trimIndent()
+        target.evaluateJavascript(script, null)
     }
 
     private fun acceptExport(fileName: String, mimeType: String, encoded: String) {
@@ -189,9 +281,19 @@ class AnimationActivity : ComponentActivity() {
         fun exportFile(fileName: String, mimeType: String, base64Data: String) {
             acceptExport(fileName, mimeType, base64Data)
         }
+
+        @JavascriptInterface
+        fun importResult(success: Boolean, message: String) {
+            runOnUiThread {
+                val label = if (success) message else "Импорт не удался: $message"
+                Toast.makeText(this@AnimationActivity, label, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     companion object {
+        const val EXTRA_BEDROCK_ANIMATION_JSON = "firemind.extra.BEDROCK_ANIMATION_JSON"
+        const val EXTRA_MOTION_SKELETON_JSON = "firemind.extra.MOTION_SKELETON_JSON"
         private const val MAX_EXPORT_BASE64_CHARS = 32 * 1024 * 1024
 
         private val EXPORT_BRIDGE_SCRIPT = """

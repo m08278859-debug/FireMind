@@ -29,6 +29,9 @@ class AnimationHubActivity : ComponentActivity() {
                     onOpenImageGenerator = {
                         startActivity(Intent(this, LocalImageGenerationActivity::class.java))
                     },
+                    onOpenMotionGenerator = {
+                        startActivity(Intent(this, MotionGenerationActivity::class.java))
+                    },
                     onOpenBlockbench = {
                         startActivity(Intent(this, AnimationActivity::class.java))
                     }
@@ -41,6 +44,7 @@ class AnimationHubActivity : ComponentActivity() {
 @Composable
 private fun AnimationHubScreen(
     onOpenImageGenerator: () -> Unit,
+    onOpenMotionGenerator: () -> Unit,
     onOpenBlockbench: () -> Unit
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF090D16)) {
@@ -56,11 +60,14 @@ private fun AnimationHubScreen(
             Button(onClick = onOpenImageGenerator, modifier = Modifier.fillMaxWidth()) {
                 Text("AI — создать персонажа, фон или текстуру")
             }
+            Button(onClick = onOpenMotionGenerator, modifier = Modifier.fillMaxWidth()) {
+                Text("FireMotion — отдельная модель генерации движений")
+            }
             OutlinedButton(onClick = onOpenBlockbench, modifier = Modifier.fillMaxWidth()) {
                 Text("Открыть Blockbench — 3D-редактор")
             }
             Text(
-                "На первом этапе доступна генерация статичных изображений. 2D-анимация, движения, риггинг и создание видеороликов — отдельные последующие модули.",
+                "DreamShaper создаёт изображения и текстурные заготовки. FireMotion создаёт движения человеческого скелета по тексту. Blockbench позволяет редактировать 3D-модель и импортировать движения.",
                 color = Color(0xFFADB8CA), fontSize = 12.sp
             )
         }

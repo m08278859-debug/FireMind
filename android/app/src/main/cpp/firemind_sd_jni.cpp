@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include "stable-diffusion.h"
+#include "sprongmotion.h"
 
 namespace {
 struct Engine {
@@ -190,4 +191,135 @@ Java_com_firemind_app_LocalImageGenerator_destroyContext(JNIEnv*, jobject, jlong
     if (engine->context) sd_ctx_free(engine->context);
     engine->context = nullptr;
     delete engine;
+}
+
+
+namespace {
+std::string motion_last_error(const char* fallback) {
+    const char* error = sm_get_error();
+    return error && *error ? error : fallback;
+}
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_firemind_app_LocalMotionGenerator_generate(
+    JNIEnv* env,
+    jobject,
+    jstring model_path_value,
+    jstring prompt_value,
+    jfloat seconds_value,
+    jint seed_value,
+    jboolean loop_value,
+    jint thread_count_value) {
+    const std::string model_path = utf8(env, model_path_value);
+    const std::string prompt = utf8(env, prompt_value);
+    if (model_path.empty() || prompt.empty()) {
+        throw_state(env, "Не указан файл модели или описание движения.");
+        return nullptr;
+    }
+
+    const float seconds = std::clamp(static_cast<float>(seconds_value), 0.5f, 10.0f);
+    const int threads = std::clamp(static_cast<int>(thread_count_value), 1, 4);
+    sm_set_thread_count(threads);
+
+    sm_model model = sm_load_model(model_path.c_str());
+    if (!sm_is_model_valid(model)) {
+        const std::string error = motion_last_error("Не удалось загрузить модель движения.");
+        sm_unload_model(model);
+        throw_state(env, error);
+        return nullptr;
+    }
+    if (!model.has_generator || model.joint_count <= 0 || model.joint_count > 64) {
+        sm_unload_model(model);
+        throw_state(env, "Файл не содержит совместимый генератор движения.");
+        return nullptr;
+    }
+
+    sm_options options = sm_default_options(model);
+    options.seconds = seconds;
+    options.seed = static_cast<int>(seed_value & 0x7fffffff);
+    options.loop = loop_value == JNI_TRUE;
+    options.foot_lock = true;
+
+    sm_motion motion = sm_generate_motion_ex(model, prompt.c_str(), options);
+    if (!sm_is_motion_valid(motion)) {
+        const std::string error = motion_last_error("Не удалось создать движение.");
+        sm_unload_motion(motion);
+        sm_unload_model(model);
+        throw_state(env, error);
+        return nullptr;
+    }
+
+    char* bvh = sm_export_motion_bvh_text(motion, 100.0f);
+    if (bvh == nullptr) {
+        const std::string error = motion_last_error("Не удалось подготовить BVH-анимацию.");
+        sm_unload_motion(motion);
+        sm_unload_model(model);
+        throw_state(env, error);
+        return nullptr;
+    }
+
+    const size_t joint_count = static_cast<size_t>(model.joint_count);
+    const size_t frame_count = static_cast<size_t>(motion.frame_count);
+    const size_t bvh_length = std::strlen(bvh);
+    const size_t header_size = 4 * sizeof(int32_t);
+    const size_t parents_size = joint_count * sizeof(int32_t);
+    const size_t rest_size = joint_count * 3 * sizeof(float);
+    const size_t transform_size = frame_count * joint_count * 7 * sizeof(float);
+    const size_t total_size = header_size + parents_size + rest_size + transform_size + bvh_length;
+
+    if (motion.frame_count < 1 || motion.frame_count > 200 ||
+        motion.fps <= 0 || total_size > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+        sm_free(bvh);
+        sm_unload_motion(motion);
+        sm_unload_model(model);
+        throw_state(env, "Слишком большой или некорректный результат движения.");
+        return nullptr;
+    }
+
+    std::vector<uint8_t> output(total_size);
+    uint8_t* cursor = output.data();
+    const int32_t frames32 = static_cast<int32_t>(motion.frame_count);
+    const int32_t fps32 = static_cast<int32_t>(motion.fps);
+    const int32_t joints32 = static_cast<int32_t>(model.joint_count);
+    const int32_t bvh32 = static_cast<int32_t>(bvh_length);
+    std::memcpy(cursor, &frames32, sizeof(frames32)); cursor += sizeof(frames32);
+    std::memcpy(cursor, &fps32, sizeof(fps32)); cursor += sizeof(fps32);
+    std::memcpy(cursor, &joints32, sizeof(joints32)); cursor += sizeof(joints32);
+    std::memcpy(cursor, &bvh32, sizeof(bvh32)); cursor += sizeof(bvh32);
+
+    for (size_t joint = 0; joint < joint_count; ++joint) {
+        const int32_t parent = static_cast<int32_t>(model.joint_parents[joint]);
+        std::memcpy(cursor, &parent, sizeof(parent));
+        cursor += sizeof(parent);
+    }
+    std::memcpy(cursor, model.rest_offsets, rest_size);
+    cursor += rest_size;
+
+    for (size_t frame = 0; frame < frame_count; ++frame) {
+        for (size_t joint = 0; joint < joint_count; ++joint) {
+            const size_t position_index = (frame * joint_count + joint) * 3;
+            const size_t rotation_index = (frame * joint_count + joint) * 4;
+            std::memcpy(cursor, motion.joints + position_index, 3 * sizeof(float));
+            cursor += 3 * sizeof(float);
+            std::memcpy(cursor, motion.rotations + rotation_index, 4 * sizeof(float));
+            cursor += 4 * sizeof(float);
+        }
+    }
+    std::memcpy(cursor, bvh, bvh_length);
+
+    jbyteArray result = env->NewByteArray(static_cast<jsize>(output.size()));
+    if (result != nullptr) {
+        env->SetByteArrayRegion(
+            result,
+            0,
+            static_cast<jsize>(output.size()),
+            reinterpret_cast<const jbyte*>(output.data())
+        );
+    }
+
+    sm_free(bvh);
+    sm_unload_motion(motion);
+    sm_unload_model(model);
+    return result;
 }

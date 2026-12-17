@@ -69,6 +69,20 @@ jobs:
           cp "$SD_DIR/LICENSE" "$LICENSE_DIR/stable-diffusion.cpp-MIT-LICENSE.txt"
           git clone --depth 1 https://github.com/madebyollin/taesd.git /tmp/taesd-license
           cp /tmp/taesd-license/LICENSE "$LICENSE_DIR/TAESD-MIT-LICENSE.txt"
+
+          SM_DIR="$GITHUB_WORKSPACE/android/app/src/main/cpp/vendor/sprongmotion-runtime"
+          mkdir -p "$(dirname "$SM_DIR")"
+          git clone --filter=blob:none --no-checkout https://github.com/SegerEnd/sprongmotion-runtime.git "$SM_DIR"
+          git -C "$SM_DIR" fetch --depth 1 origin e11fe9ae04cefdf964345670eea0427e4d0049a3
+          git -C "$SM_DIR" checkout --detach FETCH_HEAD
+          cp "$SM_DIR/LICENSE" "$LICENSE_DIR/SprongMotion-Runtime-APACHE-2.0.txt"
+          cp "$SM_DIR/NOTICE" "$LICENSE_DIR/SprongMotion-Runtime-NOTICE.txt"
+          cat > "$LICENSE_DIR/SprongMotion-14M-MODEL-NOTICE.txt" <<'NOTICE'
+          Model: SprongMotion-14M v1.0 Q8_0 (33,337,824 bytes)
+          Source: https://huggingface.co/SegerEnd/SprongMotion-14M
+          Model license: Apache-2.0; read the model card and its additional use restrictions before use.
+          The model weights are not bundled in the APK. FireMind downloads them only after the user chooses the Wi-Fi download option.
+          NOTICE
           cat > "$LICENSE_DIR/DreamShaper-8-LCM-NOTICE.txt" <<'NOTICE'
           Optional model: DreamShaper 8 LCM GGUF Q4_0
           Source: https://huggingface.co/haven-ai-companion/dreamshaper8-lcm-gguf

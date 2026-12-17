@@ -24,3 +24,21 @@
 ## Scope
 
 This feature creates still images only. It is not a video model, motion model, 3D mesh generator or automatic rigging system. Prompt and generated image data stay in the local inference pipeline after model download.
+
+
+## Motion model
+
+- Model: SprongMotion-14M v1.0 Q8_0
+- Source: https://huggingface.co/SegerEnd/SprongMotion-14M
+- File: SprongMotion-14M-v1.0-Q8_0.gguf, 33,337,824 bytes.
+- SHA-256: 68fbd311a0d7d75f60508b35254171583c85880e7e124140457b57ac84c5de9d.
+- License: Apache-2.0; see the model card for additional use restrictions and attribution.
+- FireMind downloads the model only when the user requests it. It is not bundled into the APK.
+- Capability: English text prompt to 22-joint human skeleton motion at 20 FPS, with clips up to 10 seconds, loops and BVH export. It is not a video generator, character generator, face animation model, or a full animation studio.
+
+## Motion runtime
+
+- Project: https://github.com/SegerEnd/sprongmotion-runtime
+- Pinned source commit: e11fe9ae04cefdf964345670eea0427e4d0049a3
+- License: Apache-2.0; source LICENSE and NOTICE are copied into APK third-party notices.
+- The runtime is built into FireMind's ARM64 JNI library; it runs locally on the phone.

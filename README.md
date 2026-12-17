@@ -100,3 +100,16 @@ The Animation Studio now includes a local text-to-image pipeline based on the MI
 The first downloadable model is DreamShaper 8 LCM GGUF Q4_0 (1.63 GB) plus the small TAESD decoder (4.9 MB). The user starts the download over Wi-Fi; weights are stored in the app-specific files folder and are not bundled into the APK. Once downloaded, image generation runs locally and can be used without a network connection. Initial settings are 512×512 and six LCM steps. On a low-power phone, generation can be slow and available memory may limit operation.
 
 This milestone creates still images for character concepts, backgrounds and texture references. It is not yet a video-animation, 2D-frame animation, automatic rigging, 3D-motion or full-film generator. Blockbench remains the integrated 3D editor.
+
+
+## Local FireMotion model
+
+FireMotion is a separate selectable model inside Animation Studio, independent of Fire 1. It uses SprongMotion-14M v1.0 Q8_0 for text-to-human-skeleton motion generation. The app downloads its 33.3 MB GGUF file on request over Wi-Fi and checks the published SHA-256 before enabling generation. The model and C11 runtime are then used locally on ARM64; no server or P2P worker is involved.
+
+FireMotion generates 22-joint human motion at 20 FPS for clips of 0.5–10 seconds. It previews a skeleton on the phone and exports BVH at 20 FPS, or Bedrock animation JSON for import into the bundled Blockbench editor. When Blockbench is opened from FireMotion, FireMind creates a simple editable cube mannequin with 22 named bones when those bones are absent, then imports the clip into the animation timeline. This is a starter rig, not a finished production character; users can replace the cubes with a designed character whose rig uses matching bone names.
+
+FireMotion is not an image-to-video model or a full 2D/3D film generator. It does not create characters, materials, facial expressions, fingers, sound or a complete scene. Model generation results can be imperfect. The model is third-party pretrained software, not a newly trained FireMind foundation model. See MODEL_CREDITS.md for the model/runtime provenance and licenses.
+
+## Android support
+
+The native image runtime uses POSIX spawn support from Android API 28; the Android app now requires Android 9 (API 28) or later. Model downloads require Wi-Fi; after model download the FireMotion model itself works offline.
