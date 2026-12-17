@@ -624,23 +624,29 @@ private fun downloadFireMotionResult(
         val output = resolver.openOutputStream(targetUri, "w")
             ?: throw IllegalStateException("Не удалось открыть выбранное место для сохранения.")
         var total = 0L
-        connection.inputStream.use { input ->
-            output.use { destination ->
-                val buffer = ByteArray(128 * 1024)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    if (total > 4L * 1024L * 1024L * 1024L) {
-                        throw IllegalStateException("Файл превышает лимит FireMotion в 5 ГБ.")
+        var completed = false
+        try {
+            connection.inputStream.use { input ->
+                output.use { destination ->
+                    val buffer = ByteArray(128 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 4L * 1024L * 1024L * 1024L) {
+                            throw IllegalStateException("Файл превышает лимит FireMotion в 4 ГБ.")
+                        }
+                        destination.write(buffer, 0, count)
                     }
-                    destination.write(buffer, 0, count)
+                    destination.flush()
                 }
-                destination.flush()
             }
-        }
-        require(total > 0L && (expectedLength < 0L || total == expectedLength)) {
-            "Скачивание завершилось не полностью."
+            require(total > 0L && (expectedLength < 0L || total == expectedLength)) {
+                "Скачивание завершилось не полностью."
+            }
+            completed = true
+        } finally {
+            if (!completed) runCatching { resolver.delete(targetUri, null, null) }
         }
     } finally {
         connection.disconnect()
