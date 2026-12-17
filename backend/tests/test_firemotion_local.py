@@ -27,6 +27,7 @@ class FireMotionLocalTests(unittest.TestCase):
         )
         self.assertEqual(plan["scene"], "gaming")
         self.assertEqual(plan["action"], "wave")
+        self.assertEqual(plan["visual_style"], "smooth")
         self.assertEqual(plan["fps"], 24)
         self.assertEqual(plan["resolution"], [1280, 720])
         self.assertFalse(plan["external_assets"])
@@ -72,6 +73,16 @@ class FireMotionLocalTests(unittest.TestCase):
         self.assertEqual(plan["shots"][1]["caption"], "Где все?")
         self.assertNotEqual(plan["shots"][0]["camera"], plan["shots"][1]["camera"])
 
+
+    def test_minecraft_screenplays_use_original_voxel_character_geometry(self):
+        plan = build_scene_plan(
+            "Сцена в Майнкрафте: герой идёт по блочному лесу и открывает портал.",
+            8,
+        )
+        self.assertEqual(plan["visual_style"], "voxel")
+        self.assertEqual(plan["character"], "original_voxel_creator")
+        self.assertIn('VOXEL_STYLE = cfg.get("visual_style") == "voxel"', _BLENDER_SCRIPT)
+        self.assertIn("bpy.ops.mesh.primitive_cube_add(size=1, location=location)", _BLENDER_SCRIPT)
 
     def test_story_plan_passes_cast_and_props_to_the_blender_scene(self):
         plan = build_scene_plan(
