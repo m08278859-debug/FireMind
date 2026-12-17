@@ -1,7 +1,7 @@
-"""Allowlisted model routing for local llama.cpp and OpenAI-compatible providers.
+"""Local-only model routing for Fire 1.
 
-Routes are operator-controlled configuration, never supplied by an app request.
-The client can choose only an ID exposed by GET /v1/models.
+Only the self-hosted llama.cpp service is accepted. Remote hosted inference
+providers and provider API keys are deliberately disabled.
 """
 from __future__ import annotations
 
@@ -91,12 +91,12 @@ class ModelRegistry:
             seen_ids.add(model_id)
             if not isinstance(display_name, str) or not display_name.strip() or len(display_name) > 80:
                 raise ValueError("Model display_name must contain 1 to 80 characters")
-            if not isinstance(provider, str) or not provider.strip() or len(provider) > 40:
-                raise ValueError("Model provider is invalid")
+            if provider != "llama.cpp":
+                raise ValueError("Only the self-hosted llama.cpp Fire 1 worker is supported; remote inference providers are disabled")
             if not isinstance(upstream_model, str) or not upstream_model.strip() or len(upstream_model) > 200:
                 raise ValueError("Model upstream_model is invalid")
-            if not isinstance(api_key_env, str) or (api_key_env and not _ENV_RE.fullmatch(api_key_env)):
-                raise ValueError("Model api_key_env must be an environment variable name")
+            if api_key_env not in ("", None):
+                raise ValueError("Provider API keys are disabled; use the local Fire 1 worker")
             if health_path is not None and (
                 not isinstance(health_path, str) or not health_path.startswith("/") or "://" in health_path
             ):
@@ -109,12 +109,12 @@ class ModelRegistry:
                 raise ValueError("Model base_url must be an absolute HTTP(S) URL")
             if parsed.username or parsed.password or parsed.query or parsed.fragment:
                 raise ValueError("Model base_url cannot contain credentials, query, or fragment")
-            # Plain HTTP is permitted only for local/private service-to-service
-            # traffic. Public model providers must use HTTPS.
-            if parsed.scheme == "http" and parsed.hostname not in {
-                "localhost", "127.0.0.1", "::1", "llama", "host.docker.internal"
-            } and not parsed.hostname.endswith(".internal"):
-                raise ValueError("Remote model providers must use HTTPS")
+            # Fire 1 is computed only by the self-hosted llama.cpp container.
+            # Remote HTTPS endpoints are deliberately rejected to avoid metered
+            # hosted inference, remote prompt disclosure and accidental billing.
+            local_hosts = {"localhost", "127.0.0.1", "::1", "llama", "host.docker.internal"}
+            if parsed.hostname not in local_hosts and not parsed.hostname.endswith(".internal"):
+                raise ValueError("Only a local/private Fire 1 worker is allowed")
 
             routes.append(ModelRoute(
                 model_id=model_id,
