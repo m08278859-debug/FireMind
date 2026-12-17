@@ -973,6 +973,8 @@ for animation in bpy.data.actions:
 if companion_rig is not None and rig.animation_data and rig.animation_data.action:
     companion_rig.animation_data_create()
     companion_rig.animation_data.action = rig.animation_data.action
+    if hasattr(companion_rig.animation_data, "action_slot") and hasattr(rig.animation_data, "action_slot"):
+        companion_rig.animation_data.action_slot = rig.animation_data.action_slot
 scene.frame_set(1)
 bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 bpy.ops.render.render(animation=True)
