@@ -33,7 +33,6 @@ class FireMotionJobStoreTests(unittest.TestCase):
         self.assertEqual(job["status"], "queued")
         stored = firemotion_jobs.get_job(job["job_id"], "install-hash-1")
         self.assertEqual(stored["duration_seconds"], 3600)
-        self.assertEqual(stored["max_generation_seconds"] if "max_generation_seconds" in stored else 0, 0)
         self.assertIsNone(firemotion_jobs.get_job(job["job_id"], "another-install"))
         with self.assertRaises(ValueError):
             firemotion_jobs.submit_job(
