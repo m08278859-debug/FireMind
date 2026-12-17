@@ -50,8 +50,10 @@ The repository is a prototype and is not certified or declared legally compliant
 1. Copy .env.example to .env.
 2. Replace the example API key with a unique random secret of at least 32 characters.
 3. Ensure MODEL_URL points to the exact public GGUF file, or set HF_TOKEN server-side if needed.
-4. Run docker compose up --build.
-5. Put the gateway behind a trusted HTTPS reverse proxy. Do not expose port 8000 directly.
+4. Keep FIREMIND_ENV=production for normal operation; inference will remain blocked by the release gate.
+5. For a private localhost-only developer test, explicitly set FIREMIND_ENV=development in .env and keep port 8000 bound to 127.0.0.1. Never expose development mode to the internet.
+6. Run docker compose up --build.
+7. Do not expose port 8000 directly. Any public test requires an adult project owner and completed legal/security review.
 
 The Oracle bootstrap uses production mode, where inference remains blocked until the project passes its release review. Do not change the release flag to bypass legal/security review.
 
