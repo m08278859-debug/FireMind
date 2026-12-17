@@ -111,13 +111,13 @@ Blockbench is distributed as a separate, unmodified GPL-3.0-or-later component. 
 
 The Animation Studio now presents one FireMotion entry. The backend automatically uses its local Blender renderer; there are no individual provider model choices.
 
-- Output: MP4 at 1280×720 and 24 fps, 2–8 seconds.
+- Output: MP4 at 1280×720 and 24 fps, up to 1 hour; each queued server job has a 30-hour deadline and a 4 GiB result cap.
 - Project ZIP: includes the MP4, an editable Blender scene and storyboard JSON.
 - Built-in scenes: studio, gaming, podcast, stage and outdoor.
 - Built-in neutral actions: presenting, greeting/waving, walking, dancing, nodding, turning and clapping. Up to four recognized actions can be sequenced.
-- Safety: FM01–FM45 plus age-appropriate checks, a restricted scene/action allowlist, no uploads or arbitrary scripts, ffprobe validation, bounded files and temporary-file cleanup.
+- Safety: FM01–FM45 plus age-appropriate checks, a restricted scene/action allowlist, no uploads or arbitrary scripts, ffprobe validation, a persistent authenticated job queue, streaming downloads and temporary-workspace cleanup. Finished files are retained for 7 days.
 - Blender runs in the backend container. The Android phone is only the prompt/download interface.
-- The current renderer uses one stylized mascot and fixed assets. It is not generative AI and does not provide detailed custom character creation, facial acting, lip-sync, voice/music, complex interactions or professional editing. Use the included Blender project for further manual work.
+- The current renderer uses one stylized mascot and fixed assets. It is not generative AI; facial animation is limited to procedural blinks and simple mouth movement, not audio-synchronized lip-sync. It does not provide detailed custom character creation, voice/music, complex interactions or professional editing. Use the included Blender project for further manual work.
 - Blockbench is still an optional editor; it is not the FireMotion render engine. Direct Source Filmmaker export is not supported.
 
 The former hosted integrations for Kimodo, Uthana and Wan were retired. No Replicate or Hugging Face inference credentials are accepted or needed. See FIREMOTION_CLOUD.md and MODEL_CREDITS.md.
