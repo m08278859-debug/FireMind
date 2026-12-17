@@ -6,6 +6,7 @@ from motion_generation import (
     DEFAULT_KIMODO_VERSION,
     _collect_file_urls,
     _safe_api_url,
+    split_motion_segments,
     blocked_motion_prompt_reason,
     motion_configuration_status,
 )
@@ -46,6 +47,16 @@ class MotionGenerationTests(unittest.TestCase):
 
     def test_non_neutral_action_prompt_is_blocked(self):
         self.assertIsNotNone(blocked_motion_prompt_reason("A character performs a combat movement."))
+
+    def test_kimodo_sequential_prompt_segments_are_parsed(self):
+        self.assertEqual(
+            split_motion_segments("A person walks. A person turns and waves."),
+            ["A person walks.", "A person turns and waves."],
+        )
+
+    def test_kimodo_rejects_too_many_motion_segments(self):
+        with self.assertRaises(ValueError):
+            split_motion_segments(". ".join(["A person walks"] * 11) + ".")
 
     def test_prediction_poll_url_must_be_replicate_api(self):
         self.assertTrue(_safe_api_url("https://api.replicate.com/v1/predictions/abc"))
