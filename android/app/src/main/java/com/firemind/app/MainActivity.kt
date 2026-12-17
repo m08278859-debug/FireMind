@@ -298,7 +298,7 @@ private fun FireMindScreen() {
                     onClick = {
                         val candidate = draftEndpoint.trim().trimEnd('/')
                         val parsed = if (candidate.isBlank()) null else runCatching { URL(candidate) }.getOrNull()
-                        if (candidate.isNotBlank() && (parsed == null || parsed.protocol != "https" || parsed.host.isNullOrBlank())) {
+                        if (candidate.isNotBlank() && (parsed == null || parsed.protocol != "https" || parsed.host.isNullOrBlank() || parsed.userInfo != null || parsed.query != null || parsed.ref != null)) {
                             settingsError = "Укажи корректный адрес вида https://example.com. Незашифрованный HTTP запрещён."
                             return@Button
                         }
@@ -327,6 +327,7 @@ private fun FireMindScreen() {
                 Button(
                     onClick = {
                         messages.clear()
+                        input = ""
                         messages.add(ChatMessage("assistant", "Локальная переписка очищена. Сообщения хранятся только в памяти текущего сеанса."))
                         showClearHistoryConfirm = false
                         showSettings = false
@@ -383,7 +384,7 @@ private fun requestFireOne(
     history: List<ChatMessage>
 ): String {
     val baseUrl = URL(endpoint.trimEnd('/'))
-    require(baseUrl.protocol == "https" && !baseUrl.host.isNullOrBlank()) {
+    require(baseUrl.protocol == "https" && !baseUrl.host.isNullOrBlank() && baseUrl.userInfo == null && baseUrl.query == null && baseUrl.ref == null) {
         "Для защиты переписки разрешены только корректные HTTPS-адреса."
     }
     val connection = (URL("${baseUrl.toString().trimEnd('/')}/v1/chat/completions").openConnection() as HttpURLConnection)
