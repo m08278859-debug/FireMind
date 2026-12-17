@@ -495,6 +495,10 @@ scene.render.resolution_percentage = 100
 scene.render.fps = 24
 scene.frame_start = 1
 scene.frame_end = int(round(cfg["duration"] * 24))
+# Blender 5.0+ gates video encoders behind media_type="VIDEO".
+# Older Blender releases do not expose media_type, but accept FFMPEG directly.
+if hasattr(scene.render.image_settings, "media_type"):
+    scene.render.image_settings.media_type = "VIDEO"
 scene.render.image_settings.file_format = "FFMPEG"
 scene.render.ffmpeg.format = "MPEG4"
 scene.render.ffmpeg.codec = "H264"
