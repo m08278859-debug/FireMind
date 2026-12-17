@@ -217,13 +217,17 @@ async def chat_completions(
         "temperature": 0.7,
         "stream": False,
     }
+    try:
+        route_headers = route.headers()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="Selected model provider is not configured") from exc
 
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0)) as client:
             upstream = await client.post(
-                f"{route.base_url}/chat/completions",
+                f"{route.base_url}/v1/chat/completions",
                 json=model_payload,
-                headers=route.headers(),
+                headers=route_headers,
             )
     except httpx.TimeoutException as exc:
         raise HTTPException(status_code=504, detail="Model response timed out") from exc
