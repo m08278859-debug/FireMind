@@ -27,6 +27,7 @@ class ModelRegistryTests(unittest.TestCase):
             "default_model": "remote",
             "models": [{
                 "id": "remote",
+                "provider": "llama.cpp",
                 "base_url": "http://example.com",
                 "upstream_model": "model",
                 "enabled": True
@@ -38,7 +39,7 @@ class ModelRegistryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ModelRegistry.load(path)
 
-    def test_remote_https_endpoint_is_allowed_and_secret_stays_server_side(self):
+    def test_remote_https_and_hosted_provider_are_rejected(self):
         raw = {
             "default_model": "hf:demo",
             "models": [{
@@ -55,11 +56,27 @@ class ModelRegistryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "models.json"
             path.write_text(json.dumps(raw), encoding="utf-8")
-            loaded = ModelRegistry.load(path)
-            route = loaded.get()
-            with patch.dict(os.environ, {"HF_TOKEN": "server-only-secret"}):
-                self.assertEqual(route.headers()["Authorization"], "Bearer server-only-secret")
-            self.assertNotIn("server-only-secret", json.dumps(loaded.public_models()))
+            with self.assertRaises(ValueError):
+                ModelRegistry.load(path)
+
+    def test_remote_llama_cpp_endpoint_is_rejected_even_without_api_key(self):
+        raw = {
+            "default_model": "remote",
+            "models": [{
+                "id": "remote",
+                "display_name": "Remote llama.cpp",
+                "provider": "llama.cpp",
+                "base_url": "https://worker.example/v1",
+                "upstream_model": "fire-1",
+                "enabled": True
+            }]
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "models.json"
+            path.write_text(json.dumps(raw), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                ModelRegistry.load(path)
+
 
 
 if __name__ == "__main__":
