@@ -8,6 +8,7 @@ import java.net.URL
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,12 +17,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -39,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,6 +78,7 @@ private val MainText = Color(0xFFF3F5FC)
 private val Muted = Color(0xFF929DB2)
 
 private data class ChatMessage(val role: String, val content: String)
+private data class ModelOption(val id: String, val name: String, val provider: String)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,6 +104,11 @@ private fun FireMindScreen() {
     var settingsError by remember { mutableStateOf("") }
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
+    var selectedModel by remember { mutableStateOf(prefs.getString("model", "fire-1") ?: "fire-1") }
+    var availableModels by remember { mutableStateOf(listOf(ModelOption("fire-1", "Fire 1", "llama.cpp"))) }
+    var modelStatus by remember { mutableStateOf("Список моделей ещё не загружен") }
+    var modelRefreshTick by remember { mutableStateOf(0) }
+    var showModelsDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val messages = remember {
@@ -113,6 +124,31 @@ private fun FireMindScreen() {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
 
+    LaunchedEffect(endpoint, apiKey, modelRefreshTick) {
+        if (endpoint.isBlank()) {
+            modelStatus = "Сначала укажи адрес API-сервера"
+        } else {
+            modelStatus = "Загружаю каталог моделей…"
+            try {
+                val fetched = withContext(Dispatchers.IO) {
+                    requestFireMindModels(endpoint, apiKey)
+                }
+                if (fetched.isEmpty()) {
+                    modelStatus = "Сервер пока не опубликовал модели"
+                } else {
+                    availableModels = fetched
+                    if (fetched.none { it.id == selectedModel }) {
+                        selectedModel = fetched.first().id
+                        prefs.edit().putString("model", selectedModel).apply()
+                    }
+                    modelStatus = "Доступно моделей: ${fetched.size}"
+                }
+            } catch (_: Exception) {
+                modelStatus = "Не удалось загрузить каталог. Проверь сервер и API-ключ."
+            }
+        }
+    }
+
     fun sendCurrentMessage() {
         val text = input.trim()
         if (text.isEmpty() || sending) return
@@ -125,10 +161,12 @@ private fun FireMindScreen() {
         }
 
         sending = true
+        val requestHistory = messages.toList()
+        val modelForRequest = selectedModel
         scope.launch {
             try {
                 val answer = withContext(Dispatchers.IO) {
-                    requestFireOne(endpoint, apiKey, messages.toList())
+                    requestFireOne(endpoint, apiKey, modelForRequest, requestHistory)
                 }
                 messages.add(ChatMessage("assistant", answer))
             } catch (e: Exception) {
@@ -182,7 +220,9 @@ private fun FireMindScreen() {
                     fontSize = 12.sp
                 )
                 Spacer(Modifier.weight(1f))
-                Text("0.5B · GGUF", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = { showModelsDialog = true }) {
+                    Text("Модель: ${availableModels.firstOrNull { it.id == selectedModel }?.name ?: selectedModel}", color = Accent, fontSize = 11.sp)
+                }
             }
 
             LazyColumn(
@@ -259,11 +299,60 @@ private fun FireMindScreen() {
         }
     }
 
+    if (showModelsDialog) {
+        AlertDialog(
+            onDismissRequest = { showModelsDialog = false },
+            containerColor = Panel,
+            title = { Text("Модели FireMind", color = MainText, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(modelStatus, color = Muted, fontSize = 12.sp)
+                    availableModels.take(30).forEach { model ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                selectedModel = model.id
+                                prefs.edit().putString("model", selectedModel).apply()
+                                showModelsDialog = false
+                            }.padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selectedModel == model.id,
+                                onClick = {
+                                    selectedModel = model.id
+                                    prefs.edit().putString("model", selectedModel).apply()
+                                    showModelsDialog = false
+                                }
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(model.name, color = MainText, fontSize = 14.sp)
+                                Text("${model.provider} · ${model.id}", color = Muted, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { modelRefreshTick += 1 }) {
+                    Text("Обновить список", color = Accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showModelsDialog = false }) {
+                    Text("Закрыть", color = Muted)
+                }
+            }
+        )
+    }
+
     if (showSettings) {
         AlertDialog(
             onDismissRequest = { showSettings = false },
             containerColor = Panel,
-            title = { Text("Подключение Fire 1", color = MainText, fontWeight = FontWeight.Bold) },
+            title = { Text("Подключение FireMind API", color = MainText, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Адрес работающего API-сервера. Например: https://firemind.example", color = Muted, fontSize = 12.sp)
@@ -281,7 +370,7 @@ private fun FireMindScreen() {
                         visualTransformation = PasswordVisualTransformation()
                     )
                     Text("Ключ хранится только в памяти приложения и пропадёт после его закрытия.", color = Muted, fontSize = 11.sp)
-                    Text("Передача разрешена только по HTTPS. Сейчас публичный сервер FireMind закрыт до завершения проверок безопасности и права.", color = Muted, fontSize = 11.sp)
+                    Text("После сохранения приложение запросит каталог моделей по /v1/models. Секреты провайдеров должны храниться только на сервере, не в APK.", color = Muted, fontSize = 11.sp)
                     if (settingsError.isNotBlank()) {
                         Text(settingsError, color = Color(0xFFFF8A8A), fontSize = 12.sp)
                     }
@@ -378,9 +467,43 @@ private fun MessageBubble(message: ChatMessage) {
     }
 }
 
+private fun requestFireMindModels(endpoint: String, apiKey: String): List<ModelOption> {
+    val baseUrl = URL(endpoint.trimEnd('/'))
+    require(baseUrl.protocol == "https" && !baseUrl.host.isNullOrBlank() && baseUrl.userInfo == null && baseUrl.query == null && baseUrl.ref == null) {
+        "Для защиты переписки разрешены только корректные HTTPS-адреса."
+    }
+    val connection = (URL("${baseUrl.toString().trimEnd('/')}/v1/models").openConnection() as HttpURLConnection)
+    try {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 12_000
+        connection.readTimeout = 12_000
+        if (apiKey.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $apiKey")
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) {
+            val detail = runCatching { JSONObject(responseText).optString("detail") }.getOrNull()
+            throw IllegalStateException(detail?.takeIf { it.isNotBlank() } ?: "HTTP $code")
+        }
+        val data = JSONObject(responseText).getJSONArray("data")
+        return (0 until data.length()).map { index ->
+            val item = data.getJSONObject(index)
+            val id = item.getString("id")
+            ModelOption(
+                id = id,
+                name = item.optString("display_name", id).ifBlank { id },
+                provider = item.optString("provider", "unknown")
+            )
+        }
+    } finally {
+        connection.disconnect()
+    }
+}
+
 private fun requestFireOne(
     endpoint: String,
     apiKey: String,
+    modelId: String,
     history: List<ChatMessage>
 ): String {
     val baseUrl = URL(endpoint.trimEnd('/'))
@@ -397,7 +520,7 @@ private fun requestFireOne(
         if (apiKey.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $apiKey")
 
         val payload = JSONObject()
-            .put("model", "fire-1")
+            .put("model", modelId)
             .put("messages", JSONArray().apply {
                 history.takeLast(40).forEach { message ->
                     put(JSONObject().put("role", message.role).put("content", message.content))
