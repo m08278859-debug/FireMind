@@ -7,7 +7,7 @@ FireMind is an Android chat client for the Fire 1 GGUF model and a separately ho
 - Android client source and GitHub Actions APK build workflow are included.
 - Docker Compose starts a model downloader, llama.cpp and a FastAPI gateway.
 - The APK does not contain model weights; it asks the API for the enabled model catalog (`GET /v1/models`) and sends chat requests with a selected model ID.
-- The gateway routes only to operator-allowlisted OpenAI-compatible model endpoints. The default registry enables the local `fire-1` llama.cpp worker; additional hosted-provider routes require explicit server-side configuration.
+- The gateway routes to the local `fire-1` llama.cpp worker and can dynamically list/routably select chat models exposed by the Hugging Face Inference Providers router when a server-side `HF_TOKEN` is configured. Remote models are allowlisted from the router's own model catalog.
 - Fire 1 currently points at a Qwen2.5-Coder-0.5B GGUF file stored in the user's Hugging Face repository. This is a small coding-focused model, not a newly trained general-purpose model or a ChatGPT-scale system.
 - **No inference server is deployed by this repository.**
 - **Public inference is disabled in production mode.** The current release gate is deliberately closed.
@@ -84,3 +84,12 @@ The backend exposes POST /v1/generations/image and POST /v1/generations/video. B
 Set a fine-grained HF_TOKEN only on the server, with Hugging Face's "Make calls to Inference Providers" permission. Never include it in the Android APK or repository. Provider use consumes credits. Hugging Face currently lists no monthly Inference Providers credits for free accounts, so the responsible adult project operator must check available credits and set a spending cap before enabling it. The app must not be used to configure billing or purchase credits by a minor.
 
 The media prompts are sent to the selected external inference provider. Generated media is returned from memory and not stored by the FireMind gateway. Provider infrastructure may process requests under its own terms. The gateway applies local prompt screening, but this is not a guarantee that every generated image or video is safe. The production release gate remains closed until the responsible adult completes the security/privacy review. This repository does not activate that gate automatically.
+
+
+## Dynamic Hugging Face chat models
+
+The optional dynamic model catalog is controlled by `HF_CHAT_CATALOG_ENABLED=true`. With a server-side Hugging Face token that has permission to call Inference Providers, `GET /v1/models` adds the chat models currently served by the Hugging Face router. Select one in the Android model picker using the returned `hf:<organization>/<model>` ID. FireMind routes it through the fixed HTTPS endpoint `https://router.huggingface.co/v1`; model IDs or destination URLs supplied by a client are not trusted unless the model ID appeared in the router catalog.
+
+Keep `HF_TOKEN` only in the server's private environment. Do not put it in the APK, a public repository, or a chat message. Hosted inference may send prompts to external providers and may incur costs; it is not unlimited free compute. The existing production release gate remains closed pending the independent privacy/security review.
+
+This is hosted inference routing, not P2P compute. P2P worker discovery, worker authentication and distributed execution remain unimplemented; a Hugging Face model repository is storage, not a running compute node.
