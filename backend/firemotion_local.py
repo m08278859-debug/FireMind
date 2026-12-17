@@ -950,10 +950,25 @@ if len(cast) >= 2:
 
 # Every shot camera has its own restrained push-in; marker cameras perform the cuts.
 # Smooth interpolation for camera and body channels.
+# Blender 5.0 removed Action.fcurves; fetch curves from each slot's channelbag.
 for animation in bpy.data.actions:
-    for fcurve in animation.fcurves:
-        for point in fcurve.keyframe_points:
-            point.interpolation = "CONSTANT" if fcurve.data_path == "hide_render" else "BEZIER"
+    fcurve_collections = []
+    if hasattr(animation, "fcurves"):
+        fcurve_collections.append(animation.fcurves)
+    else:
+        for layer in getattr(animation, "layers", []):
+            for strip in layer.strips:
+                for slot in getattr(animation, "slots", []):
+                    try:
+                        channelbag = strip.channelbag(slot)
+                    except (AttributeError, TypeError, RuntimeError):
+                        channelbag = None
+                    if channelbag is not None:
+                        fcurve_collections.append(channelbag.fcurves)
+    for fcurves in fcurve_collections:
+        for fcurve in fcurves:
+            for point in fcurve.keyframe_points:
+                point.interpolation = "CONSTANT" if fcurve.data_path == "hide_render" else "BEZIER"
 
 if companion_rig is not None and rig.animation_data and rig.animation_data.action:
     companion_rig.animation_data_create()
