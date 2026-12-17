@@ -75,7 +75,9 @@ class FireMotionLocalTests(unittest.TestCase):
 
     def test_story_plan_passes_cast_and_props_to_the_blender_scene(self):
         plan = build_scene_plan(
-            "СЦЕНА 1 — Лаборатория\\nRaven: Открой дверь и осмотри компьютер.\\nNova: Я активирую панель.",
+            """СЦЕНА 1 — Лаборатория
+Raven: Открой дверь и осмотри компьютер.
+Nova: Я активирую панель.""",
             12,
         )
         self.assertEqual(plan["cast"], ["Raven", "Nova"])
