@@ -177,6 +177,7 @@ def heartbeat_worker(worker_id: str, active_job_id: str | None = None) -> bool:
 
 
 def online_workers() -> dict[str, Any]:
+    cleanup_old_jobs()
     cutoff = time.time() - WORKER_STALE_SECONDS
     with _connect() as conn:
         rows = conn.execute(
@@ -272,7 +273,9 @@ def claim_job(worker_id: str) -> dict[str, Any] | None:
         # A dropped peer cannot hold a task forever; expired leases return to queue.
         conn.execute(
             """UPDATE p2p_jobs
-               SET status='queued',worker_id=NULL,lease_until=NULL,updated_at=?
+               SET status=CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END,
+                   error=CASE WHEN attempts >= 3 THEN 'Worker lease expired too many times' ELSE error END,
+                   worker_id=NULL,lease_until=NULL,updated_at=?
                WHERE status='running' AND lease_until<?""",
             (now, now),
         )
@@ -407,6 +410,47 @@ def get_job(job_id: str, requester_hash: str) -> dict[str, Any] | None:
         "error": row["error"],
         "reservation_id": row["reservation_id"],
     }
+
+
+def revoke_worker(worker_id: str) -> bool:
+    now = time.time()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.execute(
+            "UPDATE p2p_workers SET status='revoked',last_seen=? WHERE worker_id=? AND status!='revoked'",
+            (now, worker_id),
+        )
+        if cur.rowcount != 1:
+            conn.commit()
+            return False
+        conn.execute(
+            """UPDATE p2p_jobs
+               SET status=CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END,
+                   error=CASE WHEN attempts >= 3 THEN 'Worker was revoked after repeated attempts' ELSE error END,
+                   worker_id=NULL,lease_until=NULL,updated_at=?
+               WHERE worker_id=? AND status='running'""",
+            (now, worker_id),
+        )
+        conn.commit()
+        return True
+
+
+def admin_workers() -> list[dict[str, Any]]:
+    with _connect() as conn:
+        rows = conn.execute(
+            """SELECT worker_id,worker_name,capabilities,last_seen,status
+               FROM p2p_workers ORDER BY last_seen DESC LIMIT 200"""
+        ).fetchall()
+    return [
+        {
+            "worker_id": row["worker_id"],
+            "worker_name": row["worker_name"],
+            "capabilities": json.loads(row["capabilities"]),
+            "last_seen_seconds_ago": max(0, int(time.time() - row["last_seen"])),
+            "status": row["status"],
+        }
+        for row in rows
+    ]
 
 
 def queued_jobs() -> int:
