@@ -228,7 +228,7 @@ private fun FireMotionCloudScreen(
             Text("FIREMIND • FREE SELF-HOSTED STUDIO", color = Color(0xFF48D9CB), fontSize = 11.sp)
             Text("FireMotion", color = Color.White, fontSize = 27.sp)
             Text(
-                "Сценарий режиссируется на сервере: отдельные планы, движения, декорации и субтитры. Телефон не скачивает модели и не выполняет рендер.",
+                "SprongMotion генерирует движения на CPU сервера, Blender создаёт сцену и рендерит видео. Веса моделей не скачиваются на телефон. Blockbench остаётся редактором моделей.",
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
 
@@ -251,6 +251,9 @@ private fun FireMotionCloudScreen(
                 }
             } else {
                 Text(status, color = Color(0xFFADB8CA), fontSize = 12.sp)
+                chosenModel?.description?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = Color(0xFFADB8CA), fontSize = 11.sp)
+                }
                 TextButton(onClick = {
                     scope.launch {
                         loadingModels = true
@@ -309,7 +312,7 @@ private fun FireMotionCloudScreen(
             )
             Text(
                 if (format == "project-zip")
-                    "ZIP включает MP4, редактируемую сцену Blender (.blend), раскадровку и инструкции."
+                    "ZIP включает MP4, сцену Blender с ригом и анимацией (.blend), статическую модель OBJ/MTL для Blockbench, раскадровку и инструкции."
                 else
                     "MP4 • 1280×720 • 24 кадра/с. До 1 часа видео; сервер выполняет задание не более 30 часов.",
                 color = Color(0xFFADB8CA), fontSize = 11.sp
@@ -374,7 +377,7 @@ private fun FireMotionCloudScreen(
                 }
                 if (result.format == "project-zip") {
                     Text(
-                        "Распакуй архив на компьютере и открой firemotion_scene.blend в Blender. Внутри также лежат MP4 и раскадровка.",
+                        "Открой firemotion_scene.blend в Blender для редактирования рига и анимации. OBJ/MTL можно импортировать в Blockbench для изменения статической модели; в архиве также есть MP4 и раскадровка.",
                         color = Color(0xFFADB8CA), fontSize = 11.sp
                     )
                 } else {

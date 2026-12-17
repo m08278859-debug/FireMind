@@ -531,10 +531,8 @@ async def animation_models(
                 "max_duration_seconds": MAX_VIDEO_SECONDS,
                 "max_generation_seconds": MAX_JOB_SECONDS,
                 "models_download_to_phone": False,
-                "description": (
-                    "Рендер выполняется на сервере. Телефон не скачивает веса моделей; "
-                    "он получает только метаданные задания и готовый файл."
-                ),
+                "description": "Рендер и AI-движение выполняются на сервере. " + motion_description,
+                "motion_model": motion_model,
             }
         ],
         "engines": catalog["engines"],

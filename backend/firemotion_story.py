@@ -16,7 +16,7 @@ MAX_SHOTS = 32
 _ACTIONS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("run", re.compile(r"\b(run|runs|running|sprint|sprints)\b|бежит|побежал|мчится", re.I)),
     ("jump", re.compile(r"\b(jump|jumps|jumping|leap|leaps)\b|прыгает|подпрыг|перепрыг", re.I)),
-    ("fall", re.compile(r"\b(fall|falls|falling|trip|trips|stumble|stumbles)\b|падает|упал|спотывается|оступается", re.I)),
+    ("fall", re.compile(r"\b(fall|falls|falling|trip|trips|stumble|stumbles)\b|падает|упал|спотыкается|оступается", re.I)),
     ("sneak", re.compile(r"\b(sneak|sneaks|sneaking|tiptoe|tiptoes)\b|крад[её]тся|пробирается тихо|подкрадывается", re.I)),
     ("open", re.compile(r"\b(open|opens|opening|unlock|unlocks)\b|открывает|открыл|открыть|распах", re.I)),
     ("collect", re.compile(r"\b(pick up|collect|collects|take|takes)\b|поднимает|подобрал|берёт|взял|забирает", re.I)),

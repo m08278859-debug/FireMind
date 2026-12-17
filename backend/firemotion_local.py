@@ -1186,6 +1186,8 @@ if len(cast) >= 2:
                 duplicate.parent = companion_rig
                 duplicate.matrix_world = world_matrix
 
+# Dialogue framing follows the active speaker: speaker-focused close-ups and
+# over-the-shoulder cuts keep the current speaker in focus.
 # Every shot camera has its own restrained push-in; marker cameras perform the cuts.
 # Smooth interpolation for camera and body channels.
 # Blender 5.0 removed Action.fcurves; fetch curves from each slot's channelbag.

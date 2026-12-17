@@ -1,6 +1,8 @@
+import io
 import os
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -133,10 +135,11 @@ Nova: Я активирую панель.""",
         os.getenv("FIREMIND_RUN_BLENDER_INTEGRATION") == "1",
         "Set FIREMIND_RUN_BLENDER_INTEGRATION=1 to run the real Blender render smoke test",
     )
-    def test_blender_renders_and_validates_a_real_mp4(self):
+    def test_blender_renders_real_mp4_and_blockbench_project_with_sprongmotion(self):
         from firemotion_local import render_firemotion
-        # Keep the integration test fast on CPU-only GitHub runners. This only
-        # changes the test's in-memory Blender script; production exports remain 720p.
+        # CI puts the pinned SprongMotion runner on PATH and provides a temporary
+        # server-side model cache. This checks model -> BVH -> Blender retarget
+        # -> MP4 + editable Blender scene + Blockbench OBJ/MTL end to end.
         fast_script = (
             _BLENDER_SCRIPT
             .replace("scene.render.resolution_percentage = 100", "scene.render.resolution_percentage = 25")
@@ -151,10 +154,31 @@ Nova: Я активирую панель.""",
             result = render_firemotion(
                 "A friendly Minecraft gaming creator waves hello in a voxel studio.",
                 duration_seconds=2,
-                output_format="mp4",
+                output_format="project-zip",
             )
-        self.assertEqual(result["mime_type"], "video/mp4")
-        self.assertEqual(result["bytes"][4:8], b"ftyp")
+        self.assertEqual(result["mime_type"], "application/zip")
+        self.assertEqual(result["motion_model"], "SprongMotion-14M")
+        self.assertEqual(result["motion_engine"], "SprongMotion-14M CPU + Blender")
+        self.assertFalse(result["models_download_to_phone"])
+        with zipfile.ZipFile(io.BytesIO(result["bytes"]), "r") as archive:
+            self.assertEqual(
+                set(archive.namelist()),
+                {
+                    "animation.mp4",
+                    "firemotion_scene.blend",
+                    "firemotion_blockbench_model.obj",
+                    "firemotion_blockbench_model.mtl",
+                    "storyboard.json",
+                    "README.txt",
+                },
+            )
+            mp4 = archive.read("animation.mp4")
+            obj = archive.read("firemotion_blockbench_model.obj").decode("utf-8")
+            mtl = archive.read("firemotion_blockbench_model.mtl").decode("utf-8")
+        self.assertEqual(mp4[4:8], b"ftyp")
+        self.assertIn("\nv ", obj)
+        self.assertIn("\nf ", obj)
+        self.assertIn("newmtl ", mtl)
         self.assertEqual(result["media_validation"]["fps"], 24)
         self.assertEqual(result["media_validation"]["width"], 320)
         self.assertEqual(result["media_validation"]["height"], 180)

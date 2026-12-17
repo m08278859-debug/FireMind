@@ -47,14 +47,17 @@ jobs:
             -pthread -lm -o "$RUNNER_TEMP/sprongmotion-runner"
           output=$("$RUNNER_TEMP/sprongmotion-runner" 2>&1 || true)
           grep -q '^usage:' <<< "$output"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Install backend dependencies
         run: python -m pip install -r backend/requirements.txt
       - name: Compile Python sources
         run: python -m compileall -q backend
-      - name: Run backend unit tests including a real Blender MP4 render
+      - name: Run backend unit tests including SprongMotion, Blender and Blockbench integration
         working-directory: backend
         env:
           FIREMIND_RUN_BLENDER_INTEGRATION: "1"
+          FIREMIND_MODEL_DIR: ${{ runner.temp }}/firemotion-models
+          FIREMIND_SPRONGMOTION_THREADS: "4"
         run: |
           python -m unittest discover -s tests -v
           python -m unittest test_model_connector test_media_generation test_gateway -v
