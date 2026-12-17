@@ -277,6 +277,7 @@ for index, x in enumerate((-4.3, 4.3)):
 arm_data = bpy.data.armatures.new("Creator mascot rig")
 rig = bpy.data.objects.new("Creator mascot • RIG", arm_data)
 bpy.context.collection.objects.link(rig)
+bpy.ops.object.select_all(action="DESELECT")
 bpy.context.view_layer.objects.active = rig
 rig.select_set(True)
 bpy.ops.object.mode_set(mode="EDIT")
@@ -442,11 +443,13 @@ fore_l = rig.pose.bones["lower_arm.L"]
 fore_r = rig.pose.bones["lower_arm.R"]
 leg_l = rig.pose.bones["upper_leg.L"]
 leg_r = rig.pose.bones["upper_leg.R"]
+for pose_bone in (root, spine, head, arm_l, arm_r, fore_l, fore_r, leg_l, leg_r):
+    pose_bone.rotation_mode = "XYZ"
 
 duration = cfg["duration"]
 actions = cfg.get("actions") or [cfg["action"]]
 segment_duration = duration / len(actions)
-for frame in range(1, scene.frame_end + 1, 3):
+for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
     time = (frame - 1) / scene.render.fps
     action_index = min(int(time / segment_duration), len(actions) - 1)
     action = actions[action_index]
