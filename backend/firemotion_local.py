@@ -114,7 +114,24 @@ def build_scene_plan(prompt: str, duration_seconds: float) -> dict[str, Any]:
     # Re-check normalized text for motion/action requests not adequately covered
     # by keyword filters. No arbitrary prop, image, model, script, or title import.
     normalized = " ".join(prompt.casefold().split())
-    action = next((name for name, pattern in _ACTION_PATTERNS if pattern.search(normalized)), "present")
+    detected_actions = sorted(
+        (
+            (match.start(), name)
+            for name, pattern in _ACTION_PATTERNS
+            for match in [pattern.search(normalized)]
+            if match
+        ),
+        key=lambda item: item[0],
+    )
+    actions: list[str] = []
+    for _, name in detected_actions:
+        if name not in actions:
+            actions.append(name)
+        if len(actions) == 4:
+            break
+    if not actions:
+        actions = ["present"]
+    action = actions[0]
     scene = next((name for name, pattern in _SCENE_PATTERNS if pattern.search(normalized)), "studio")
 
     return {
@@ -124,6 +141,7 @@ def build_scene_plan(prompt: str, duration_seconds: float) -> dict[str, Any]:
         "resolution": [WIDTH, HEIGHT],
         "scene": scene,
         "action": action,
+        "actions": actions,
         "title": _ACTION_TITLES[action],
         "subtitle": _TITLE_BY_SCENE[scene],
         "character": "original_stylized_creator_mascot",
@@ -426,16 +444,21 @@ leg_l = rig.pose.bones["upper_leg.L"]
 leg_r = rig.pose.bones["upper_leg.R"]
 
 duration = cfg["duration"]
-action = cfg["action"]
+actions = cfg.get("actions") or [cfg["action"]]
+segment_duration = duration / len(actions)
 for frame in range(1, scene.frame_end + 1, 3):
     time = (frame - 1) / scene.render.fps
-    phase = (time / duration) * math.tau
+    action_index = min(int(time / segment_duration), len(actions) - 1)
+    action = actions[action_index]
+    segment_time = max(0.0, time - action_index * segment_duration)
+    segment_phase = min(1.0, segment_time / segment_duration)
+    phase = segment_phase * math.tau
     bounce = 0.035 * math.sin(phase * 2.0)
     root.location = (0, 0, bounce)
     spine.rotation_euler = (0.025 * math.sin(phase), 0, 0.035 * math.sin(phase))
     head.rotation_euler = (0.025 * math.sin(phase * 1.3), 0, 0.025 * math.sin(phase * 0.7))
 
-    wave_envelope = max(0.0, min(1.0, time / 0.5, (duration - time) / 0.5))
+    wave_envelope = max(0.0, min(1.0, segment_time / 0.25, (segment_duration - segment_time) / 0.25))
     walk = 0.28 * math.sin(phase * 2.0)
     arm_l.rotation_euler = (0.04 * math.sin(phase), 0, 0.02)
     arm_r.rotation_euler = (0.04 * math.sin(phase), 0, 0.02)
@@ -460,6 +483,14 @@ for frame in range(1, scene.frame_end + 1, 3):
         arm_r.rotation_euler = (0.0, -0.18 * math.sin(phase * 2.0), -0.05)
     elif action == "nod":
         head.rotation_euler = (0.12 * math.sin(phase * 2.0), 0, 0)
+    elif action == "turn":
+        head.rotation_euler = (0.04 * math.sin(phase), 0, 0.55 * math.sin(phase))
+        spine.rotation_euler = (0, 0, 0.22 * math.sin(phase))
+    elif action == "clap":
+        arm_l.rotation_euler = (0.0, -0.22, 0.12 * math.sin(phase))
+        arm_r.rotation_euler = (0.0, -0.22, -0.12 * math.sin(phase))
+        fore_l.rotation_euler = (0.0, 0, -0.35 - 0.18 * abs(math.sin(phase * 2)))
+        fore_r.rotation_euler = (0.0, 0, 0.35 + 0.18 * abs(math.sin(phase * 2)))
     for pose_bone in (root, spine, head, arm_l, arm_r, fore_l, fore_r, leg_l, leg_r):
         pose_bone.keyframe_insert(data_path="location" if pose_bone.name == "root" else "rotation_euler", frame=frame)
 
@@ -536,9 +567,13 @@ def _make_project_bundle(mp4_path: Path, blend_path: Path, plan: dict[str, Any],
         "project": "FireMotion Creator Studio",
         "plan": plan,
         "shots": [
-            {"time": [0.0, round(plan["duration"] * 0.25, 2)], "purpose": "establish studio and character"},
-            {"time": [round(plan["duration"] * 0.25, 2), round(plan["duration"] * 0.78, 2)], "purpose": "main character action"},
-            {"time": [round(plan["duration"] * 0.78, 2), plan["duration"]], "purpose": "camera finish and title hold"},
+            {
+                "time": [round(index * plan["duration"] / len(plan["actions"]), 2),
+                         round((index + 1) * plan["duration"] / len(plan["actions"]), 2)],
+                "action": action,
+                "purpose": "animated creator gesture in the same continuous scene",
+            }
+            for index, action in enumerate(plan["actions"])
         ],
         "limitations": [
             "Procedural 3D mascot animation, not neural text-to-video.",
