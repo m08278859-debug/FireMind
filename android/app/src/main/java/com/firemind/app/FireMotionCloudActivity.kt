@@ -111,12 +111,21 @@ class FireMotionCloudActivity : ComponentActivity() {
         apiKeyValue = intent.getStringExtra(EXTRA_API_KEY).orEmpty()
         installationId = intent.getStringExtra(EXTRA_INSTALL_ID).orEmpty()
 
+        val jobPreferences = getSharedPreferences("firemotion_jobs", MODE_PRIVATE)
+        val savedJobId = jobPreferences.getString("pending_job_id", null)
         setContent {
             MaterialTheme {
                 FireMotionCloudScreen(
                     endpoint = apiEndpoint,
                     apiKey = apiKeyValue,
                     installId = installationId,
+                    resumeJobId = savedJobId,
+                    onJobSubmitted = { jobId ->
+                        jobPreferences.edit().putString("pending_job_id", jobId).apply()
+                    },
+                    onJobFinished = {
+                        jobPreferences.edit().remove("pending_job_id").apply()
+                    },
                     onSave = { file ->
                         pendingSave = file
                         createDocument.launch(file.fileName)
@@ -143,6 +152,9 @@ private fun FireMotionCloudScreen(
     endpoint: String,
     apiKey: String,
     installId: String,
+    resumeJobId: String?,
+    onJobSubmitted: (String) -> Unit,
+    onJobFinished: () -> Unit,
     onSave: (FireMotionFile) -> Unit,
 ) {
     var models by remember { mutableStateOf(emptyList<FireMotionModel>()) }
@@ -177,6 +189,22 @@ private fun FireMotionCloudScreen(
                     "Blender найден, но выдача пока закрыта настройками production или проверки безопасности."
                 } else {
                     "На сервере FireMind не найден Blender или ffprobe. Установи их в backend-контейнер."
+                }
+                if (!resumeJobId.isNullOrBlank()) {
+                    generating = true
+                    status = "Нашёл сохранённое задание. Проверяю его состояние на сервере…"
+                    try {
+                        val resumed = pollFireMotionJob(
+                            endpoint, apiKey, installId, resumeJobId
+                        ) { status = it }
+                        generated = resumed
+                        onJobFinished()
+                        status = "Готово: ${resumed.fileName}. Можно скачать на телефон."
+                    } catch (error: Exception) {
+                        status = "Состояние задания: " + (error.message ?: "проверь соединение и сервер")
+                    } finally {
+                        generating = false
+                    }
                 }
             } catch (error: Exception) {
                 status = "Не удалось получить каталог: " + (error.message ?: "проверь сервер")
@@ -302,6 +330,7 @@ private fun FireMotionCloudScreen(
                                     outputFormat = format
                                 )
                             }
+                            onJobSubmitted(jobId)
                             status = "Задание $jobId поставлено в очередь. Сервер может выполнять его до 30 часов."
                             val result = pollFireMotionJob(
                                 endpoint = endpoint,
@@ -311,6 +340,7 @@ private fun FireMotionCloudScreen(
                                 onStatus = { status = it }
                             )
                             generated = result
+                            onJobFinished()
                             status = "Готово: ${result.fileName}. Нажми «Сохранить», чтобы потоково скачать файл."
                         } catch (error: Exception) {
                             status = "Не удалось создать файл: " + (error.message ?: "провайдер недоступен")
