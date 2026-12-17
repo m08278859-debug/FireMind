@@ -25,7 +25,7 @@ A worker must expose an OpenAI-compatible `/v1/chat/completions` endpoint. Add a
   "id": "fire-1-secondary",
   "display_name": "Fire 1 — worker 2",
   "provider": "llama.cpp",
-  "base_url": "http://firemind-worker-2:8080",
+  "base_url": "http://firemind-worker-2.internal:8080",
   "upstream_model": "fire-1",
   "enabled": true,
   "health_path": "/health"
