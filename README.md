@@ -31,8 +31,8 @@ These 45 rules are transparent heuristic checks, **not** 45 independent ML model
 - Six third-party cloud safety models: disabled. No chat prompts are sent to external moderation providers.
 - P2P discovery and distributed inference: not implemented. The model connector can route to manually configured private workers, but there is no peer discovery, worker authentication or NAT traversal.
 - Public file-upload endpoint: not implemented. A temporary staging primitive exists with cleanup tests, but no file format processor is exposed.
-- Image/video/audio generation, accounts, persistent chat history, admin analytics: not implemented.
-- Deep reasoning and image/video quota ceilings are registered (45 / 59 / 59 per installation), but those features are not connected and therefore are not yet consumed.
+- Text-to-image and text-to-video API routes are implemented through Hugging Face Inference Providers (FLUX.1-schnell and Wan2.2-TI2V-5B defaults). They require a server-side HF token with Inference Providers permission and provider credits; no model weights are placed in the APK.
+- Deep reasoning is not connected. Image and video generation reserve/consume their 59-per-installation quotas on successful provider output and refund a reserved slot if the provider fails.
 - No production inference host is provisioned.
 
 Third-party safety models and P2P nodes require additional data recipients, processing locations, contracts, retention review and a documented legal basis. They remain off rather than silently disclosing user chats.
@@ -75,3 +75,12 @@ The API exposes GET /v1/usage. Its limits are 45 deep-reasoning runs, 59 image g
 This is per-installation accounting, not verified per-person accounting. Reinstalling the app, clearing its data, or modifying a client can create a new installation identity. Stronger per-person enforcement would require an account or another verified identity, which this no-registration prototype does not have. The installation identifier is still a pseudonymous online identifier and must be disclosed in the privacy notice.
 
 The quota reservation helpers are ready for generation services to reserve a slot before work and commit or refund it after completion. Deep reasoning and image/video generation are not connected in this build. Their displayed remaining counts therefore do not decrease yet. Do not market these features as available until their providers, server endpoints, abuse controls, and tests are completed.
+
+
+## Image and video generation
+
+The backend exposes POST /v1/generations/image and POST /v1/generations/video. Both accept a JSON body containing a prompt and return the generated file as base64 in the response. The default image route uses black-forest-labs/FLUX.1-schnell through fal-ai. The default video route uses Wan-AI/Wan2.2-TI2V-5B through fal-ai. These defaults are configurable with HF_IMAGE_MODEL, HF_IMAGE_PROVIDER, HF_VIDEO_MODEL, and HF_VIDEO_PROVIDER.
+
+Set a fine-grained HF_TOKEN only on the server, with Hugging Face's "Make calls to Inference Providers" permission. Never include it in the Android APK or repository. Provider use consumes credits. Hugging Face currently lists no monthly Inference Providers credits for free accounts, so the responsible adult project operator must check available credits and set a spending cap before enabling it. The app must not be used to configure billing or purchase credits by a minor.
+
+The media prompts are sent to the selected external inference provider. Generated media is returned from memory and not stored by the FireMind gateway. Provider infrastructure may process requests under its own terms. The gateway applies local prompt screening, but this is not a guarantee that every generated image or video is safe. The production release gate remains closed until the responsible adult completes the security/privacy review. This repository does not activate that gate automatically.

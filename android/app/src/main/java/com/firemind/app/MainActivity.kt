@@ -1,13 +1,20 @@
 package com.firemind.app
 
 import android.os.Bundle
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import android.widget.VideoView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +67,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -80,6 +91,7 @@ private val Muted = Color(0xFF929DB2)
 
 private data class ChatMessage(val role: String, val content: String)
 private data class ModelOption(val id: String, val name: String, val provider: String)
+private data class GeneratedMedia(val mimeType: String, val bytes: ByteArray)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,6 +101,11 @@ class MainActivity : ComponentActivity() {
                 FireMindScreen()
             }
         }
+    }
+
+    override fun onDestroy() {
+        cacheDir.resolve("firemind-preview.mp4").delete()
+        super.onDestroy()
     }
 }
 
@@ -117,6 +134,13 @@ private fun FireMindScreen() {
     var usageRefreshTick by remember { mutableStateOf(0) }
     var modelRefreshTick by remember { mutableStateOf(0) }
     var showModelsDialog by remember { mutableStateOf(false) }
+    var showGenerationDialog by remember { mutableStateOf(false) }
+    var generationKind by remember { mutableStateOf("image") }
+    var generationPrompt by remember { mutableStateOf("") }
+    var generatingMedia by remember { mutableStateOf(false) }
+    var mediaStatus by remember { mutableStateOf("") }
+    var mediaPreviewImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    var mediaPreviewVideoFile by remember { mutableStateOf<File?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val messages = remember {
@@ -167,6 +191,57 @@ private fun FireMindScreen() {
                 }
             } catch (_: Exception) {
                 usageSummary = "Лимиты недоступны: проверь подключение сервера"
+            }
+        }
+    }
+
+    fun startMediaGeneration() {
+        val prompt = generationPrompt.trim()
+        if (prompt.isEmpty() || generatingMedia) return
+        if (endpoint.isBlank()) {
+            mediaStatus = "Сначала настрой HTTPS-адрес сервера FireMind в настройках."
+            showGenerationDialog = false
+            return
+        }
+
+        val kind = generationKind
+        generationPrompt = ""
+        showGenerationDialog = false
+        generatingMedia = true
+        mediaStatus = if (kind == "image") "Создаю изображение…" else "Создаю видео…"
+
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    requestFireMindMedia(endpoint, apiKey, installId, kind, prompt)
+                }
+                if (kind == "image" && result.mimeType == "image/png") {
+                    val bitmap = withContext(Dispatchers.IO) {
+                        BitmapFactory.decodeByteArray(result.bytes, 0, result.bytes.size)?.asImageBitmap()
+                            ?: throw IllegalStateException("Не удалось открыть изображение.")
+                    }
+                    mediaPreviewVideoFile?.delete()
+                    mediaPreviewVideoFile = null
+                    mediaPreviewImage = bitmap
+                    mediaStatus = "Изображение создано."
+                } else if (kind == "video" && result.mimeType == "video/mp4") {
+                    val file = withContext(Dispatchers.IO) {
+                        val target = File(context.cacheDir, "firemind-preview.mp4")
+                        target.writeBytes(result.bytes)
+                        target
+                    }
+                    mediaPreviewVideoFile = file
+                    mediaPreviewImage = null
+                    mediaStatus = "Видео создано. Оно временно хранится в кэше приложения."
+                } else {
+                    throw IllegalStateException("Сервер вернул неподдерживаемый тип медиа.")
+                }
+            } catch (e: Exception) {
+                val reason = e.message?.take(180) ?: "Провайдер недоступен."
+                mediaStatus = "Не удалось создать медиа: $reason"
+            } finally {
+                generatingMedia = false
+                usageRefreshTick += 1
             }
         }
     }
@@ -261,6 +336,35 @@ private fun FireMindScreen() {
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (mediaStatus.isNotBlank()) {
+                    item {
+                        Text(mediaStatus, color = Muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                    }
+                }
+                mediaPreviewImage?.let { preview ->
+                    item {
+                        Image(
+                            bitmap = preview,
+                            contentDescription = "Созданное изображение FireMind",
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                }
+                mediaPreviewVideoFile?.let { previewFile ->
+                    item {
+                        AndroidView(
+                            factory = { viewContext ->
+                                VideoView(viewContext).apply {
+                                    setVideoURI(Uri.fromFile(previewFile))
+                                    setOnCompletionListener { it.seekTo(0); it.start() }
+                                    start()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().height(220.dp)
+                        )
+                    }
+                }
                 itemsIndexed(messages) { _, message ->
                     MessageBubble(message)
                 }
@@ -284,6 +388,34 @@ private fun FireMindScreen() {
                     .background(Bg)
                     .padding(horizontal = 12.dp, vertical = 12.dp)
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(
+                        onClick = {
+                            generationKind = "image"
+                            generationPrompt = ""
+                            showGenerationDialog = true
+                        },
+                        enabled = !sending && !generatingMedia
+                    ) {
+                        Text("＋ Изображение · 59", color = Accent, fontSize = 12.sp)
+                    }
+                    TextButton(
+                        onClick = {
+                            generationKind = "video"
+                            generationPrompt = ""
+                            showGenerationDialog = true
+                        },
+                        enabled = !sending && !generatingMedia
+                    ) {
+                        Text("＋ Видео · 59", color = Cyan, fontSize = 12.sp)
+                    }
+                    if (generatingMedia) {
+                        Text("Создание…", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -328,6 +460,54 @@ private fun FireMindScreen() {
                 )
             }
         }
+    }
+
+    if (showGenerationDialog) {
+        AlertDialog(
+            onDismissRequest = { showGenerationDialog = false },
+            containerColor = Panel,
+            title = {
+                Text(
+                    if (generationKind == "image") "Создать изображение" else "Создать видео",
+                    color = MainText,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Опиши, что нужно создать. Запрос отправляется внешнему провайдеру через сервер FireMind; не добавляй личные данные.",
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = generationPrompt,
+                        onValueChange = { if (it.length <= 3000) generationPrompt = it },
+                        label = { Text("Описание") },
+                        minLines = 3,
+                        maxLines = 5
+                    )
+                    Text(
+                        if (generationKind == "image") "Лимит: 59 изображений на установку приложения."
+                        else "Лимит: 59 видео на установку приложения.",
+                        color = Muted,
+                        fontSize = 11.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { startMediaGeneration() },
+                    enabled = generationPrompt.isNotBlank() && !generatingMedia,
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                ) { Text("Создать") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGenerationDialog = false }) {
+                    Text("Отмена", color = Muted)
+                }
+            }
+        )
     }
 
     if (showModelsDialog) {
@@ -498,6 +678,70 @@ private fun MessageBubble(message: ChatMessage) {
     }
 }
 
+private fun readLimitedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        total += count
+        require(total <= maxBytes) { "Ответ сервера слишком большой." }
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
+}
+
+private fun requestFireMindMedia(
+    endpoint: String,
+    apiKey: String,
+    installId: String,
+    kind: String,
+    prompt: String
+): GeneratedMedia {
+    require(kind == "image" || kind == "video") { "Неизвестный тип генерации." }
+    val baseUrl = URL(endpoint.trimEnd('/'))
+    require(baseUrl.protocol == "https" && !baseUrl.host.isNullOrBlank() && baseUrl.userInfo == null && baseUrl.query == null && baseUrl.ref == null) {
+        "Для защиты данных разрешены только корректные HTTPS-адреса."
+    }
+    val route = if (kind == "image") "image" else "video"
+    val connection = (URL("${baseUrl.toString().trimEnd('/')}/v1/generations/$route").openConnection() as HttpURLConnection)
+    try {
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 20_000
+        connection.readTimeout = if (kind == "image") 240_000 else 600_000
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.setRequestProperty("X-FireMind-Install-ID", installId)
+        if (apiKey.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $apiKey")
+
+        val payload = JSONObject().put("prompt", prompt)
+        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val responseBytes = stream?.use {
+            readLimitedBytes(it, if (code in 200..299) 32 * 1024 * 1024 else 96 * 1024)
+        } ?: ByteArray(0)
+        val responseText = responseBytes.toString(Charsets.UTF_8)
+        if (code !in 200..299) {
+            val detail = runCatching { JSONObject(responseText).optString("detail") }.getOrNull()
+            throw IllegalStateException(detail?.takeIf { it.isNotBlank() } ?: "HTTP $code")
+        }
+
+        val response = JSONObject(responseText)
+        val mimeType = response.getString("mime_type")
+        val encoded = response.getString("content_base64")
+        val decoded = Base64.decode(encoded, Base64.DEFAULT)
+        val maxOutput = if (kind == "image") 12 * 1024 * 1024 else 22 * 1024 * 1024
+        require(decoded.isNotEmpty() && decoded.size <= maxOutput) { "Полученный файл пустой или слишком большой." }
+        val expectedMime = if (kind == "image") "image/png" else "video/mp4"
+        require(mimeType == expectedMime) { "Сервер вернул неожиданный формат файла." }
+        return GeneratedMedia(mimeType, decoded)
+    } finally {
+        connection.disconnect()
+    }
+}
+
 private fun requestFireMindUsage(endpoint: String, apiKey: String, installId: String): String {
     val baseUrl = URL(endpoint.trimEnd('/'))
     require(baseUrl.protocol == "https" && !baseUrl.host.isNullOrBlank() && baseUrl.userInfo == null && baseUrl.query == null && baseUrl.ref == null) {
@@ -520,9 +764,10 @@ private fun requestFireMindUsage(endpoint: String, apiKey: String, installId: St
         val root = JSONObject(responseText).getJSONObject("features")
         fun remaining(feature: String): String {
             val data = root.getJSONObject(feature)
-            return "${data.getInt("remaining")}/${data.getInt("limit")}"
+            val state = if (data.optBoolean("enabled")) "доступно" else "не настроено"
+            return "${data.getInt("remaining")}/${data.getInt("limit")} ($state)"
         }
-        return "Остаток: глубокое мышление ${remaining("deep_reasoning")} · изображения ${remaining("image_generation")} · видео ${remaining("video_generation")}\nФункции глубокой обработки и генерации пока не подключены."
+        return "Остаток: глубокое мышление ${remaining("deep_reasoning")} · изображения ${remaining("image_generation")} · видео ${remaining("video_generation")}"
     } finally {
         connection.disconnect()
     }
