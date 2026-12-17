@@ -149,8 +149,13 @@ private fun FireMotionCloudScreen(
                 models = withContext(Dispatchers.IO) {
                     requestFireMotionModels(endpoint, apiKey, installId)
                 }
-                val preferred = models.firstOrNull { it.id == selectedModel }
-                if (preferred == null && models.isNotEmpty()) selectedModel = models.first().id
+                if (models.none { it.id == selectedModel && it.enabled }) {
+                    selectedModel = models.firstOrNull { it.enabled }?.id ?: models.firstOrNull()?.id.orEmpty()
+                    format = when (selectedModel) {
+                        "wan-video" -> "mp4"
+                        else -> "glb"
+                    }
+                }
                 status = if (models.any { it.enabled }) {
                     "Каталог загружен. Модели работают на удалённых серверах; веса на телефон не скачиваются."
                 } else {
@@ -193,7 +198,7 @@ private fun FireMotionCloudScreen(
                 subtitle = "Текст → готовый biped-риг • GLB / FBX • Replicate",
                 selected = selectedModel == "uthana-3d",
                 enabled = models.any { it.id == "uthana-3d" && it.enabled },
-                onClick = { selectedModel = "uthana-3d"; format = "glb"; generated = null }
+                onClick = { selectedModel = "uthana-3d"; format = "glb"; duration = duration.coerceAtMost(9f); generated = null }
             )
             ModelChoice(
                 title = "Wan 2.2 • Video",
@@ -286,7 +291,7 @@ private fun FireMotionCloudScreen(
                                     installId = installId,
                                     model = selectedModel,
                                     prompt = prompt.trim(),
-                                    durationSeconds = duration,
+                                    durationSeconds = duration.coerceAtMost(if (selectedModel == "uthana-3d") 9f else 10f),
                                     outputFormat = if (is3d) format else "mp4"
                                 )
                             }
