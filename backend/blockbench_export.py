@@ -311,7 +311,9 @@ def build_blockbench_document(payload: dict[str, Any]) -> dict[str, Any]:
             rotation_keyframes.append(
                 _keyframe(sample_time, "rotation", [rx, ry, rz])
             )
-            converted_position = _bb_point(transform["position"])
+            # Blender has already converted this local bone offset into
+            # Blockbench axes and pixel units using the parent-relative rig delta.
+            converted_position = [round(value, 4) for value in transform["position"]]
             if any(abs(value) > 0.0001 for value in converted_position):
                 has_position = True
             position_keyframes.append(
