@@ -56,6 +56,7 @@ Do not expose port 8000 directly to the internet. Configure proxy rate limits an
 - P2P discovery and distributed inference are **not implemented**.
 - No cloud inference host is provisioned by this repository.
 - There is no account system, chat database, file-upload endpoint, image/video generation, or admin analytics panel.
+- Production mode deliberately returns HTTP 503 for inference until the complete security core, privacy review and deployment audit are actually finished. The Oracle bootstrap sets production mode.
 - The current API key is a shared bearer secret for a controlled test, not a safe production identity system for a public mobile app.
 - A model host must see the prompt in a form the model can compute on. HTTPS does not hide prompts from the operator of that compute host.
 - Legal obligations depend on the operator, users, processing purposes, countries and hosting providers. Do not launch publicly based only on the draft documents.
