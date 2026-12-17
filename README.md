@@ -7,7 +7,7 @@ FireMind is an Android chat client for the Fire 1 GGUF model and a separately ho
 - Android client source and GitHub Actions APK build workflow are included.
 - Docker Compose starts a model downloader, llama.cpp and a FastAPI gateway.
 - The APK does not contain model weights; it asks the API for the enabled model catalog (`GET /v1/models`) and sends chat requests with a selected model ID.
-- The gateway routes only to operator-allowlisted OpenAI-compatible model endpoints. The default registry enables the local `fire-1` llama.cpp worker; additional hosted-provider routes require explicit server-side configuration.
+- The gateway routes only to the local `fire-1` llama.cpp container in the same Docker Compose stack. Remote workers and hosted inference providers are rejected by the model registry.
 - Fire 1 currently points at a Qwen2.5-Coder-0.5B GGUF file stored in the user's Hugging Face repository. This is a small coding-focused model, not a newly trained general-purpose model or a ChatGPT-scale system.
 - **No inference server is deployed by this repository.**
 - **Public inference is disabled in production mode.** The current release gate is deliberately closed.
@@ -58,7 +58,7 @@ The 45 rules are deterministic heuristic checks, not 45 independent ML models or
 - DATA_LIFECYCLE.md — data flow, retention and file staging.
 - SECURITY_CORE_STATUS.md — actual safety-rule status.
 - QUOTAS_AND_LIMITS.md — quota accounting, retention, installation identity, and current feature availability.
-- MODEL_CONNECTOR.md — model catalog API, allowlisted routing, and Hugging Face provider configuration.
+- MODEL_CONNECTOR.md — local-only Fire 1 model catalog and llama.cpp routing.
 - CLOUD_SAFETY_MODELS.md — why third-party validators are disabled.
 - P2P_ARCHITECTURE.md — P2P risks and staged design.
 - PRE_RELEASE_CHECKLIST.md — release blockers.
@@ -86,11 +86,10 @@ The upstream Qwen2.5-Coder-0.5B-Instruct-GGUF repository declares Apache 2.0. Th
 
 ## Quotas and installation identity
 
-The API exposes GET /v1/usage. Its limits are 45 deep-reasoning runs, 59 image generations, and 59 video generations per app installation. Counters do not reset automatically and persist in the named firemind-data Docker volume. The Android app creates a random UUID for each installation and sends it in the X-FireMind-Install-ID header. The server stores only an HMAC-derived pseudonymous value, not the raw UUID.
+The API exposes GET /v1/usage. The current per-installation limits include 45 deep-reasoning slots (feature not implemented), 59 legacy image slots (generation disabled), 59 legacy video slots (generation disabled), and 20 FireMotion render jobs. FireMotion's limit is a local CPU/render protection, not paid credits. Counters do not reset automatically and persist in the named firemind-data Docker volume.
 
-This is per-installation accounting, not verified per-person accounting. Reinstalling the app, clearing its data, or modifying a client can create a new installation identity. Stronger per-person enforcement would require an account or another verified identity, which this no-registration prototype does not have. The installation identifier is still a pseudonymous online identifier and must be disclosed in the privacy notice.
+The Android app creates a random UUID for each installation and sends it in the X-FireMind-Install-ID header. The server stores only an HMAC-derived pseudonymous value, not the raw UUID. This is per-installation accounting, not verified per-person accounting. Reinstalling the app, clearing its data, or modifying a client can create a new identity. The installation identifier is still a pseudonymous online identifier and must be disclosed in the privacy notice.
 
-The quota reservation helpers are ready for generation services to reserve a slot before work and commit or refund it after completion. Deep reasoning and image/video generation are not connected in this build. Their displayed remaining counts therefore do not decrease yet. Do not market these features as available until their providers, server endpoints, abuse controls, and tests are completed.
 
 
 ## Image and standalone video generation
@@ -110,11 +109,11 @@ Blockbench is distributed as a separate, unmodified GPL-3.0-or-later component. 
 
 ## Legacy local image-generation experiment
 
-The repository retains an experimental local text-to-image screen based on stable-diffusion.cpp and DreamShaper. That path downloads model weights to the phone and is not launched from the current Animation Studio hub. The main app's image/video generation buttons use the configured server provider instead. The local code is retained for development and must not be presented as the default no-download workflow.
+The repository retains an experimental local text-to-image screen based on stable-diffusion.cpp and DreamShaper. That path downloads model weights to the phone and is not launched from the current Animation Studio hub. The local code is retained as a legacy experiment only. The current FireMotion studio uses the separate self-hosted Blender server renderer; standalone image generation and hosted video providers are disabled.
 
 ## Legacy local motion prototype
 
-The repository also retains the earlier SprongMotion-14M Android prototype and its native runtime. It downloads a 33.3 MB model file and is no longer launched from the current Animation Studio hub. The current hub routes users to Cloud FireMotion instead.
+The repository also retains the earlier SprongMotion-14M Android prototype and its native runtime. It downloads a 33.3 MB model file and is no longer launched from the current Animation Studio hub. The current hub routes users to the self-hosted Blender FireMotion renderer instead.
 
 ## Self-hosted FireMotion 3D Studio
 
@@ -135,7 +134,7 @@ The former hosted integrations for Kimodo, Uthana and Wan were retired. No Repli
 
 ## Android support
 
-The native experimental runtimes use POSIX spawn support from Android API 28; the Android app requires Android 9 (API 28) or later. Cloud FireMotion requires an HTTPS FireMind API endpoint and network access. No motion model weights are downloaded to the phone in the current Animation Studio flow.
+The Android app requires Android 9 (API 28) or later for the native experimental editor/runtime components. FireMotion requires an HTTPS FireMind API endpoint and network access; rendering occurs on the backend, not on the phone. No motion-model weights are downloaded to the phone.
 
 
 ## Shared model safety update
