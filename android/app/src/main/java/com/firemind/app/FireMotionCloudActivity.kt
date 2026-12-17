@@ -453,7 +453,7 @@ private fun requestFireMotionGeneration(
             .put("output_format", outputFormat)
         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
 
-        val body = readFireMotionResponse(connection, 54 * 1024 * 1024)
+        val body = readFireMotionResponse(connection, 66 * 1024 * 1024)
         val response = JSONObject(body.toString(Charsets.UTF_8))
         val encoded = response.getString("content_base64")
         val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
