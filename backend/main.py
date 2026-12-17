@@ -31,6 +31,7 @@ from firemotion_router import (
     FireMotionRouteUnavailable,
 )
 from firemotion_local import renderer_status, MAX_PROMPT_CHARS
+from sprongmotion import model_status as sprongmotion_model_status
 from firemotion_jobs import (
     MAX_VIDEO_SECONDS,
     MAX_JOB_SECONDS,
@@ -513,6 +514,12 @@ async def animation_models(
 
     gate_open = FIREMIND_ENV != "production" or PUBLIC_INFERENCE_APPROVED
     catalog = firemotion_catalog_status()
+    motion_model = sprongmotion_model_status()
+    motion_description = (
+        "SprongMotion-14M создаёт движения тела на CPU сервера и передаёт их Blender. "
+        "Вес модели (33,3 МБ) хранится только на сервере; телефон его не скачивает. "
+        + str(motion_model.get("notes", "Это модель движения, а не генератор готового видео."))
+    )
     enabled = bool(
         catalog["configured"] and gate_open
         and firemotion_constrained_output_available()
@@ -527,7 +534,7 @@ async def animation_models(
                 "configured": catalog["configured"],
                 "enabled": enabled,
                 "outputs": catalog["outputs"],
-                "targets": ["Blender", "MP4"],
+                "targets": ["Blender", "Blockbench (.bbmodel)", "MP4"],
                 "max_duration_seconds": MAX_VIDEO_SECONDS,
                 "max_generation_seconds": MAX_JOB_SECONDS,
                 "models_download_to_phone": False,
@@ -540,16 +547,17 @@ async def animation_models(
         "external_inference": False,
         "tools": {
             "blender": "self_hosted_renderer_and_editable_project",
-            "blockbench": "optional_asset_editor",
+            "blockbench": "native_animated_bbmodel_export_plus_offline_asset_editor",
             "source_filmmaker": "not_supported",
         },
         "release_gate_open": gate_open,
         "safety": safety_status(),
         "capability_note": (
-            "Сценарно-управляемый процедурный 3D-рендер: до 24 планов, отдельные камеры, "
-            "встроенные окружения, действия и проверяемые диалоговые субтитры. Это не "
-            "генеративное видео и пока не студия профессионального уровня; используется один "
-            "стилизованный персонаж и ограниченный набор процедурных движений."
+            "SprongMotion-14M создаёт движения на CPU сервера; Blender переносит их на риг и "
+            "рендерит сцену. Project ZIP также содержит редактируемый Blockbench .bbmodel с "
+            "блочной моделью, костями и ключами движения (до 60 секунд анимации). Полная сцена "
+            "и подробная геометрия остаются в .blend. Это не text-to-video: изображения, "
+            "сложные контакты предметов, пальцы, речь и музыка пока не генерируются."
         ),
     }
 
