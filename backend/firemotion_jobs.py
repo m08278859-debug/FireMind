@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from firemotion_local import render_firemotion_to_path
+from firemotion_local import render_firemotion_to_path, MAX_PROMPT_CHARS
 
 MAX_VIDEO_SECONDS = 60 * 60
 MAX_JOB_SECONDS = 30 * 60 * 60
@@ -94,6 +94,8 @@ def submit_job(
     reservation_id: str,
 ) -> dict[str, Any]:
     initialize_job_store()
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > MAX_PROMPT_CHARS:
+        raise ValueError(f"Scenario must contain 1 to {MAX_PROMPT_CHARS} characters")
     duration = float(duration_seconds)
     if not 2.0 <= duration <= MAX_VIDEO_SECONDS:
         raise ValueError("Video duration must be between 2 seconds and 1 hour")
