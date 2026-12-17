@@ -372,11 +372,28 @@ def fail_job(worker_id: str, job_id: str, error: str) -> None:
 
 
 def get_job(job_id: str, requester_hash: str) -> dict[str, Any] | None:
+    now = time.time()
     with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT * FROM p2p_jobs WHERE job_id=? AND requester_hash=?",
             (job_id, requester_hash),
         ).fetchone()
+        if row is None:
+            conn.commit()
+            return None
+        # Jobs cannot remain indefinitely if the volunteer network disappears.
+        if row["status"] in {"queued", "running"} and now - row["created_at"] > 1800:
+            conn.execute(
+                """UPDATE p2p_jobs SET status='failed',error=?,worker_id=NULL,
+                   lease_until=NULL,updated_at=? WHERE job_id=?""",
+                ("No P2P worker completed the task before the 30-minute expiry.", now, job_id),
+            )
+            row = conn.execute(
+                "SELECT * FROM p2p_jobs WHERE job_id=? AND requester_hash=?",
+                (job_id, requester_hash),
+            ).fetchone()
+        conn.commit()
     if row is None:
         return None
     return {
