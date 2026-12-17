@@ -519,10 +519,17 @@ bpy.ops.render.render(animation=True)
 '''
 
 def _run(command: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
+    # Do not pass server API keys or other process secrets into Blender/ffprobe.
+    safe_env = {
+        "PATH": os.getenv("PATH", "/usr/bin:/bin"),
+        "HOME": os.getenv("HOME", "/tmp"),
+        "LANG": "C.UTF-8",
+        "OMP_NUM_THREADS": "4",
+    }
     try:
         return subprocess.run(
             command, check=False, capture_output=True, text=True,
-            timeout=timeout, env={**os.environ, "OMP_NUM_THREADS": "4"},
+            timeout=timeout, env=safe_env,
         )
     except subprocess.TimeoutExpired as exc:
         raise FireMotionRenderError("The animation render exceeded its time limit") from exc
@@ -614,7 +621,9 @@ def render_firemotion(prompt: str, *, duration_seconds: float, output_format: st
     if not blender or not ffprobe:
         raise FireMotionRenderUnavailable("Blender or ffprobe is not installed on the FireMind server")
 
-    with _RENDER_LOCK:
+    if not _RENDER_LOCK.acquire(blocking=False):
+        raise FireMotionRenderUnavailable("FireMotion is already rendering another job; try again shortly")
+    try:
         with tempfile.TemporaryDirectory(prefix="firemotion-") as directory:
             work = Path(directory)
             config_path = work / "scene-plan.json"
@@ -660,3 +669,5 @@ def render_firemotion(prompt: str, *, duration_seconds: float, output_format: st
                 "format": "project-zip", "model": "firemotion-local-blender",
                 "media_validation": media_info,
             }
+    finally:
+        _RENDER_LOCK.release()
