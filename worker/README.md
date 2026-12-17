@@ -38,7 +38,7 @@ The official Kimodo command automatically obtains its model files on the **worke
 
    `python worker/firemind_peer.py`
 
-The worker enrollment secret is a shared server-side registration secret, not a one-time code. The worker receives a separate unique worker token and saves it locally. Keep all secrets private. To replace a node's identity, run `python worker/firemind_peer.py --re-enroll`; then revoke the old node in the server's P2P administration API. The same enrollment token also authorizes the P2P admin routes, so it must be handled only by the responsible server operator.
+The worker enrollment secret is a shared server-side registration secret, not a one-time code. It does not grant administrator privileges. The worker receives a separate unique worker token and saves it locally. Keep all secrets private. To replace a node's identity, run `python worker/firemind_peer.py --re-enroll`; then revoke the old node in the server's P2P administration API.
 
 ## Server-side worker administration
 
