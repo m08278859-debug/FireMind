@@ -26,7 +26,7 @@ class MotionGenerationTests(unittest.TestCase):
         self.assertIsNone(blocked_motion_prompt_reason("A person walks slowly and waves hello."))
 
     def test_non_neutral_action_prompt_is_blocked(self):
-        self.assertIsNotNone(blocked_motion_prompt_reason("A person performs an unsafe action."))
+        self.assertIsNotNone(blocked_motion_prompt_reason("A character performs a combat movement."))
 
     def test_prediction_poll_url_must_be_replicate_api(self):
         self.assertTrue(_safe_api_url("https://api.replicate.com/v1/predictions/abc"))
