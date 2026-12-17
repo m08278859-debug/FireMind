@@ -36,16 +36,31 @@ class MotionProviderError(RuntimeError):
 def motion_configuration_status() -> dict[str, Any]:
     token_ready = bool(os.getenv("REPLICATE_API_TOKEN", "").strip())
     version = os.getenv("FIREMOTION_KIMODO_VERSION", DEFAULT_KIMODO_VERSION).strip()
+    uthana_enabled = os.getenv("FIREMOTION_UTHANA_ENABLED", "0").strip() == "1"
     return {
-        "configured": token_ready and bool(version),
-        "provider": "Replicate",
-        "model": "sprited/kimodo",
-        "version": version,
-        "formats": ["glb", "bvh"],
-        "note": (
-            "Cloud 3D skeletal motion. GLB/BVH output; a generated skeleton still "
-            "needs retargeting to a production character rig."
-        ),
+        "kimodo": {
+            "configured": token_ready and bool(version),
+            "provider": "Replicate",
+            "model": "sprited/kimodo",
+            "version": version,
+            "formats": ["glb", "bvh"],
+            "note": (
+                "Community-hosted Kimodo 3D skeletal motion. GLB/BVH output; "
+                "generated motion needs retargeting and animator review."
+            ),
+        },
+        "uthana": {
+            "configured": token_ready and uthana_enabled,
+            "provider": "Replicate",
+            "model": "uthana/text-to-motion-diffusion-v2",
+            "formats": ["glb", "fbx"],
+            "paid": True,
+            "enabled_by_operator": uthana_enabled,
+            "note": (
+                "Official Uthana diffusion text-to-motion model. Rigged biped animation; "
+                "no facial animation or scene physics."
+            ),
+        },
     }
 
 
@@ -81,7 +96,7 @@ async def generate_kimodo_motion(
     duration_seconds: float,
     output_format: str,
 ) -> dict[str, Any]:
-    config = motion_configuration_status()
+    config = motion_configuration_status()["kimodo"]
     token = os.getenv("REPLICATE_API_TOKEN", "").strip()
     version = str(config["version"])
     if not config["configured"] or not token:
@@ -194,5 +209,137 @@ async def generate_kimodo_motion(
             "file_name": f"FireMotion-{prediction.get('id', 'motion')}.{output_format}",
             "format": output_format,
             "model": "sprited/kimodo",
+            "prediction_id": prediction.get("id"),
+        }
+
+async def generate_uthana_motion(
+    prompt: str,
+    *,
+    duration_seconds: float,
+    output_format: str,
+) -> dict[str, Any]:
+    """Run the optional paid Uthana diffusion motion model in the cloud."""
+    config = motion_configuration_status()["uthana"]
+    token = os.getenv("REPLICATE_API_TOKEN", "").strip()
+    if not config["configured"] or not token:
+        raise MotionProviderNotConfigured(
+            "The optional paid Uthana model is not enabled by the server operator"
+        )
+    if output_format not in {"glb", "fbx"}:
+        raise ValueError("Uthana output must be GLB or FBX")
+    duration = min(9.0, max(0.2, float(duration_seconds)))
+    if not prompt.strip() or len(prompt) > 1600:
+        raise ValueError("Prompt must contain 1 to 1600 characters")
+    blocked = blocked_motion_prompt_reason(prompt)
+    if blocked:
+        raise ValueError(blocked)
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "Prefer": "wait=60",
+        "Cancel-After": "10m",
+    }
+    request_body = {
+        "input": {
+            "prompt": prompt.strip(),
+            "character": "Tar",
+            "output_ext": output_format.upper(),
+            "fps": 24,
+            "seed": 0,
+            "foot_ik": True,
+            "no_mesh": False,
+            "internal_ik": True,
+            "motion_length": duration,
+            "cfg_scale": 1.0,
+        },
+    }
+    timeout = httpx.Timeout(connect=20.0, read=90.0, write=30.0, pool=20.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+        try:
+            created = await client.post(
+                f"{REPLICATE_API}/models/uthana/text-to-motion-diffusion-v2/predictions",
+                headers=headers,
+                json=request_body,
+            )
+        except httpx.HTTPError as exc:
+            raise MotionProviderError("Could not reach the hosted Uthana motion model") from exc
+        if not created.is_success:
+            raise MotionProviderError("The hosted Uthana model rejected the request")
+        try:
+            prediction = created.json()
+        except ValueError as exc:
+            raise MotionProviderError("The Uthana provider returned invalid JSON") from exc
+
+        status = prediction.get("status")
+        get_url = (prediction.get("urls") or {}).get("get")
+        if status not in {"succeeded", "successful"}:
+            if not isinstance(get_url, str) or not _safe_api_url(get_url):
+                raise MotionProviderError("The Uthana provider did not return a valid prediction URL")
+            for _ in range(270):
+                if status in {"failed", "canceled"}:
+                    raise MotionProviderError("The Uthana model could not finish this animation")
+                await asyncio.sleep(2)
+                try:
+                    polled = await client.get(
+                        get_url,
+                        headers={"Authorization": f"Bearer {token}"},
+                    )
+                except httpx.HTTPError as exc:
+                    raise MotionProviderError("Could not check the Uthana motion job") from exc
+                if not polled.is_success:
+                    raise MotionProviderError("The Uthana job status could not be read")
+                try:
+                    prediction = polled.json()
+                except ValueError as exc:
+                    raise MotionProviderError("The Uthana provider returned invalid job data") from exc
+                status = prediction.get("status")
+                if status in {"succeeded", "successful"}:
+                    break
+            else:
+                raise MotionProviderError("The Uthana job exceeded its time limit")
+
+        if status not in {"succeeded", "successful"}:
+            raise MotionProviderError("The Uthana model did not complete successfully")
+
+        urls = _collect_file_urls(prediction.get("output"))
+        suffix = f".{output_format}"
+        result_url = next(
+            (
+                candidate for candidate in urls
+                if urlparse(candidate).scheme == "https"
+                and (
+                    (urlparse(candidate).hostname or "").lower() == "replicate.delivery"
+                    or (urlparse(candidate).hostname or "").lower().endswith(".replicate.delivery")
+                )
+                and urlparse(candidate).path.lower().endswith(suffix)
+            ),
+            None,
+        )
+        if result_url is None:
+            raise MotionProviderError(f"The Uthana model did not return a {output_format.upper()} file")
+        try:
+            output_response = await client.get(result_url)
+        except httpx.HTTPError as exc:
+            raise MotionProviderError("The Uthana animation file could not be downloaded") from exc
+        if not output_response.is_success:
+            raise MotionProviderError("The Uthana animation file is unavailable")
+        result_bytes = output_response.content
+        if not result_bytes or len(result_bytes) > MAX_MOTION_BYTES:
+            raise MotionProviderError("The Uthana animation file is empty or too large")
+        if output_format == "glb" and not result_bytes.startswith(b"glTF"):
+            raise MotionProviderError("The Uthana output was not a valid GLB file")
+        if output_format == "fbx" and not (
+            result_bytes.startswith(b"Kaydara FBX Binary")
+            or result_bytes.lstrip().startswith(b"; FBX")
+        ):
+            raise MotionProviderError("The Uthana output was not a valid FBX file")
+
+        return {
+            "bytes": result_bytes,
+            "mime_type": "model/gltf-binary" if output_format == "glb" else "application/octet-stream",
+            "file_name": f"FireMotion-Uthana-{prediction.get('id', 'motion')}.{output_format}",
+            "format": output_format,
+            "model": "uthana/text-to-motion-diffusion-v2",
             "prediction_id": prediction.get("id"),
         }
