@@ -211,6 +211,22 @@ def material(name, color, metallic=0.0, roughness=0.38, emission=None):
         bsdf.inputs["Emission Strength"].default_value = emission
     return mat
 
+
+def add_micro_bump(mat, scale=18.0, strength=0.07, distance=0.025):
+    """Add subtle procedural surface breakup without external image assets."""
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    shader = nodes.get("Principled BSDF")
+    noise = nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = scale
+    noise.inputs["Detail"].default_value = 2.2
+    noise.inputs["Roughness"].default_value = 0.62
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = strength
+    bump.inputs["Distance"].default_value = distance
+    links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], shader.inputs["Normal"])
+
 navy = material("Midnight navy", (0.018, 0.035, 0.085), 0.25, 0.3)
 floor_mat = material("Stage charcoal", (0.035, 0.055, 0.10), 0.35, 0.32)
 cyan = material("Electric cyan", (0.025, 0.65, 0.9), 0.25, 0.25, 0.35)
@@ -424,6 +440,14 @@ rock = material("Story stone", (0.18, 0.20, 0.25), 0.08, 0.82)
 planet_mat = material("Story planet", (0.10, 0.34, 0.56), 0.22, 0.45)
 roof_mat = material("Story roof", (0.38, 0.10, 0.075), 0.05, 0.65)
 
+for textured, scale, strength in (
+    (skin, 28.0, 0.035), (shirt, 22.0, 0.055), (pants, 18.0, 0.045),
+    (hair, 24.0, 0.04), (wood, 12.0, 0.10), (leaf, 16.0, 0.08),
+    (building, 14.0, 0.07), (lab_metal, 24.0, 0.045), (rock, 10.0, 0.12),
+    (planet_mat, 8.0, 0.055), (roof_mat, 14.0, 0.08),
+):
+    add_micro_bump(textured, scale=scale, strength=strength)
+
 def story_box(name, location, scale, mat):
     bpy.ops.mesh.primitive_cube_add(size=1, location=location)
     obj = bpy.context.object
@@ -578,11 +602,23 @@ def text_object(name, body, location, size, mat):
 text_object("Main title", cfg["title"], (0, 0.65, 3.18), 0.42, white)
 text_object("Scene subtitle", cfg["subtitle"], (0, 0.64, 2.82), 0.16, cyan)
 
-# Soft three-point lighting and world fill.
-area_light("Key • softbox", (0, -4.5, 5.2), 1100, (0.68, 0.84, 1.0), 4.0, (0, 0, 1.25))
-area_light("Fill • cyan", (-4.2, -1.5, 2.8), 800, (0.05, 0.65, 1.0), 3.5, (0, 0, 1.2))
-area_light("Rim • violet", (3.4, 1.3, 3.7), 1250, (0.40, 0.16, 1.0), 3.0, (0, 0, 1.3))
-area_light("Front • warm", (1.5, -4.0, 2.1), 300, (1.0, 0.62, 0.38), 2.3, (0, 0, 1.5))
+# Soft three-point lighting and world fill. Light colors and power are
+# animated per screenplay environment to establish distinct scene moods.
+key_light = area_light("Key • softbox", (0, -4.5, 5.2), 1100, (0.68, 0.84, 1.0), 4.0, (0, 0, 1.25))
+fill_light = area_light("Fill • cyan", (-4.2, -1.5, 2.8), 800, (0.05, 0.65, 1.0), 3.5, (0, 0, 1.2))
+rim_light = area_light("Rim • violet", (3.4, 1.3, 3.7), 1250, (0.40, 0.16, 1.0), 3.0, (0, 0, 1.3))
+front_light = area_light("Front • warm", (1.5, -4.0, 2.1), 300, (1.0, 0.62, 0.38), 2.3, (0, 0, 1.5))
+light_profiles = {
+    "forest": ((0.72, 0.84, 1.0), (0.16, 0.38, 0.24), (0.25, 0.62, 0.36), (1.0, 0.68, 0.38), (1250, 520, 1050, 260)),
+    "city": ((1.0, 0.76, 0.52), (0.16, 0.28, 0.54), (0.48, 0.26, 0.70), (1.0, 0.78, 0.56), (1100, 700, 950, 330)),
+    "lab": ((0.58, 0.84, 1.0), (0.08, 0.48, 0.82), (0.40, 0.16, 0.92), (0.42, 0.82, 1.0), (1050, 880, 1300, 220)),
+    "village": ((1.0, 0.78, 0.54), (0.30, 0.48, 0.28), (0.68, 0.34, 0.16), (1.0, 0.70, 0.42), (1300, 600, 900, 380)),
+    "cave": ((0.50, 0.65, 0.90), (0.22, 0.12, 0.32), (0.10, 0.52, 0.80), (1.0, 0.48, 0.20), (720, 340, 1250, 420)),
+    "space": ((0.42, 0.68, 1.0), (0.12, 0.22, 0.60), (0.36, 0.18, 1.0), (0.24, 0.72, 1.0), (1050, 640, 1500, 220)),
+    "studio": ((0.68, 0.84, 1.0), (0.05, 0.65, 1.0), (0.40, 0.16, 1.0), (1.0, 0.62, 0.38), (1100, 800, 1250, 300)),
+    "stage": ((1.0, 0.74, 0.48), (0.22, 0.20, 0.70), (0.70, 0.18, 0.94), (1.0, 0.72, 0.48), (1200, 680, 1450, 360)),
+}
+shot_lights = (key_light, fill_light, rim_light, front_light)
 
 # Shared framing target. Every screenplay beat gets its own virtual camera.
 bpy.ops.object.empty_add(type="PLAIN_AXES", location=(0, 0, 1.48))
@@ -750,6 +786,13 @@ for shot in shots:
         scene.camera = shot_camera
 
     environment = shot.get("environment", "studio")
+    profile = light_profiles.get(environment, light_profiles["studio"])
+    colors, energies = profile[:4], profile[4]
+    for light_obj, light_color, light_energy in zip(shot_lights, colors, energies):
+        light_obj.data.color = light_color
+        light_obj.data.energy = light_energy
+        light_obj.data.keyframe_insert(data_path="color", frame=start_frame)
+        light_obj.data.keyframe_insert(data_path="energy", frame=start_frame)
     for env_name, props in environment_objects.items():
         for prop in props:
             prop.hide_render = env_name != environment
