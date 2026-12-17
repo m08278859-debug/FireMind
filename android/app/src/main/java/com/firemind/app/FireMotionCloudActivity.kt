@@ -323,7 +323,7 @@ private fun FireMotionCloudScreen(
                 Button(onClick = { onSave(result) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Сохранить файл на устройство")
                 }
-                if (result.format == "glb" || result.format == "bvh") {
+                if (result.format == "glb") {
                     OutlinedButton(onClick = onOpenBlockbench, modifier = Modifier.fillMaxWidth()) {
                         Text("Открыть Blockbench для дальнейшего редактирования")
                     }
