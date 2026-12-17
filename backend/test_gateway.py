@@ -39,6 +39,30 @@ class GatewaySecurityTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 503)
 
+    def test_models_endpoint_requires_authentication(self):
+        with patch("main.FIREMIND_API_KEY", VALID_KEY):
+            response = self.client.get("/v1/models")
+        self.assertEqual(response.status_code, 401)
+
+    def test_models_endpoint_lists_allowlisted_fire_one(self):
+        with patch("main.FIREMIND_API_KEY", VALID_KEY):
+            response = self.client.get(
+                "/v1/models",
+                headers={"Authorization": f"Bearer {VALID_KEY}"},
+            )
+        self.assertEqual(response.status_code, 200)
+        models = response.json()["data"]
+        self.assertEqual(models[0]["id"], "fire-1")
+
+    def test_unknown_model_id_is_rejected(self):
+        with patch("main.FIREMIND_API_KEY", VALID_KEY), patch("main.FIREMIND_ENV", "development"):
+            response = self.client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {VALID_KEY}"},
+                json={"model": "not-registered", "messages": [{"role": "user", "content": "Hello"}]},
+            )
+        self.assertEqual(response.status_code, 404)
+
     def test_wrong_api_key_is_rejected(self):
         with patch("main.FIREMIND_API_KEY", VALID_KEY):
             response = self.client.post(
