@@ -1,0 +1,19 @@
+#cloud-config
+# Select Ubuntu 24.04 ARM64 on an OCI Ampere A1 Always Free instance.
+# The instance must have public TCP ingress rules for ports 80 and 443 before boot.
+package_update: true
+package_upgrade: false
+packages:
+  - ca-certificates
+  - curl
+  - git
+  - jq
+  - nginx
+  - openssl
+  - python3
+  - python3-venv
+  - ufw
+
+runcmd:
+  - [bash, -lc, "git clone --depth 1 https://github.com/m08278859-debug/FireMind.git /opt/firemind"]
+  - [bash, -lc, "bash /opt/firemind/infra/oracle/bootstrap.sh"]
