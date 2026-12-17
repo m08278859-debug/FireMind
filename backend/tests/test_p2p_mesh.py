@@ -105,6 +105,8 @@ class P2PMeshTests(unittest.TestCase):
         self.assertTrue(p2p_mesh.enrollment_token_matches("a" * 40, "a" * 40))
         self.assertFalse(p2p_mesh.enrollment_token_matches("a" * 40, "b" * 40))
         self.assertFalse(p2p_mesh.enrollment_token_matches("short", "short"))
+        placeholder = "replace_with_random_worker_enrollment_secret"
+        self.assertFalse(p2p_mesh.enrollment_token_matches(placeholder, placeholder))
 
     def test_only_allowlisted_capabilities_can_register(self):
         with self.assertRaises(ValueError):
