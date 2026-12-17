@@ -4,7 +4,7 @@ The Android app is a thin client: it downloads neither GGUF weights nor provider
 
 ## API
 
-- `GET /v1/models` — returns the models explicitly enabled in `backend/model_routes.json`.
+- `GET /v1/models` — returns the local models in `backend/model_routes.json` plus the current chat-model catalog returned by Hugging Face when server-side catalog access is configured.
 - `POST /v1/chat/completions` — accepts the selected `model` ID and routes the request to that model's OpenAI-compatible endpoint.
 - `GET /health` — checks the default model when its provider exposes a health path.
 
@@ -12,9 +12,18 @@ All three model operations use the FireMind API key. Unknown model IDs are rejec
 
 ## Current default
 
-Only `fire-1` is enabled. Its worker is the local llama.cpp container at `http://llama:8080`. The Compose downloader obtains the GGUF from the user's Hugging Face Hub repository and stores it in the server-side Docker volume. It is not downloaded to Android.
+`fire-1` remains the default local model. Its worker is the local llama.cpp container at `http://llama:8080`. The Compose downloader obtains the GGUF from the user's Hugging Face Hub repository and stores it in the server-side Docker volume. It is not downloaded to Android.
 
 The Hugging Face Hub is storage; it does not automatically execute every file in a repository. The custom `Fire100/Fire_1` GGUF therefore needs a running llama.cpp worker (or another compatible compute worker).
+
+
+## Dynamic Hugging Face chat catalog
+
+When `HF_CHAT_CATALOG_ENABLED=true` and the server has an `HF_TOKEN`, FireMind requests `GET https://router.huggingface.co/v1/models` and adds the chat models actually listed by that router to `GET /v1/models`. The app sees them with IDs prefixed by `hf:`, for example `hf:organization/model-name`. Selecting one routes the request to the fixed HTTPS Hugging Face router.
+
+The dynamic route is allowlisted: FireMind accepts only IDs returned by the router catalog. It does not accept a URL, IP address, provider endpoint, or arbitrary model ID from the Android client. The catalog is cached for five minutes and refreshed on demand. If the token is absent, the catalog is disabled, or the router cannot be reached, Fire 1 remains available and the last known catalog is retained briefly during a transient outage.
+
+The token is kept in the gateway's server environment and is never returned in the model catalog or sent to Android. Hugging Face's router selects an inference provider; the model repository itself is not a running server and does not have a dedicated model IP address. Provider requests may send prompts outside the FireMind host and may consume credits. This integration is not free/unlimited compute and does not yet create a P2P worker network.
 
 ## Add another local/P2P worker later
 
