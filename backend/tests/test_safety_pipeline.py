@@ -248,9 +248,11 @@ class ApiSafetyGateTests(unittest.TestCase):
         self.assertEqual(response.json()["firemind"]["category"], "prompt_security")
         provider.assert_not_called()
 
-    def test_animation_route_blocks_graphic_prompt_before_renderer(self):
-        with patch("main.resolve_firemotion_engine", return_value="blender-local"), \
-             patch("main.render_firemotion") as renderer:
+    def test_animation_route_blocks_graphic_prompt_before_queue_submission(self):
+        with (
+            patch("main.resolve_firemotion_engine", return_value="blender-local"),
+            patch("main.submit_job") as submit_job,
+        ):
             response = self.client.post(
                 "/v1/animation/generate",
                 headers=HEADERS,
@@ -258,7 +260,7 @@ class ApiSafetyGateTests(unittest.TestCase):
                       "duration_seconds": 2, "output_format": "mp4"},
             )
         self.assertEqual(response.status_code, 400)
-        renderer.assert_not_called()
+        submit_job.assert_not_called()
 
 
 if __name__ == "__main__":
