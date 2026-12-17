@@ -10,7 +10,7 @@ Blender and ffmpeg are free software. This removes per-request AI-provider charg
 
 ## What it creates
 
-The renderer constructs an original stylized mascot with a simple armature, materials, face, clothing and a fixed studio stage. It adds three-point lighting, neon accents, a camera move, a title card and smooth keyframed body motion.
+The renderer constructs an original stylized mascot with a simple armature, materials, face, clothing and a fixed studio stage. It adds three-point lighting, neon accents, a camera move, a title card, smooth keyframed body motion, periodic eye blinks and speaking-like mouth motion during presentation gestures.
 
 Built-in scene presets: studio, gaming, podcast, stage and outdoor.
 Built-in neutral actions: presenting, greeting/waving, walking, dancing, nodding, turning and clapping. Up to four recognized actions can be sequenced in one clip.
