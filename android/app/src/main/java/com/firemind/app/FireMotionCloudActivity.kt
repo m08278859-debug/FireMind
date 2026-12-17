@@ -405,7 +405,7 @@ private fun openFireMotionConnection(
     val connection = URL("${base.toString().trimEnd('/')}$path").openConnection() as HttpURLConnection
     connection.requestMethod = method
     connection.connectTimeout = 20_000
-    connection.readTimeout = 660_000
+    connection.readTimeout = 120_000
     connection.setRequestProperty("X-FireMind-Install-ID", installId)
     if (apiKey.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $apiKey")
     return connection
@@ -461,7 +461,7 @@ private fun requestFireMotionModels(
     }
 }
 
-private fun requestFireMotionGeneration(
+private fun submitFireMotionJob(
     endpoint: String,
     apiKey: String,
     installId: String,
@@ -469,8 +469,9 @@ private fun requestFireMotionGeneration(
     prompt: String,
     durationSeconds: Float,
     outputFormat: String
-): FireMotionFile {
+): String {
     require(prompt.isNotBlank() && prompt.length <= 1600) { "Опиши движение (до 1600 символов)." }
+    require(durationSeconds in 2f..3600f) { "Максимальная длительность ролика — 1 час." }
     val connection = openFireMotionConnection(endpoint, "/v1/animation/generate", apiKey, installId, "POST")
     try {
         connection.doOutput = true
@@ -481,28 +482,125 @@ private fun requestFireMotionGeneration(
             .put("duration_seconds", durationSeconds.toDouble())
             .put("output_format", outputFormat)
         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-
-        val body = readFireMotionResponse(connection, 66 * 1024 * 1024)
+        val body = readFireMotionResponse(connection, 512 * 1024)
         val response = JSONObject(body.toString(Charsets.UTF_8))
-        val encoded = response.getString("content_base64")
-        val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
-        require(bytes.isNotEmpty() && bytes.size <= 48 * 1024 * 1024) { "Полученный файл пустой или слишком большой." }
-        val format = response.getString("format")
-        val mime = response.getString("mime_type")
-        val fileName = response.optString("file_name", "FireMotion-result.$format")
-        val expected = when (format) {
-            "mp4" -> "video/mp4"
-            "project-zip" -> "application/zip"
-            else -> throw IllegalStateException("Формат результата не поддерживается.")
+        val jobId = response.optString("job_id")
+        require(jobId.matches(Regex("[0-9a-f]{32}"))) { "Сервер вернул некорректный номер задания." }
+        return jobId
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun fetchFireMotionJobStatus(
+    endpoint: String,
+    apiKey: String,
+    installId: String,
+    jobId: String
+): JSONObject {
+    val connection = openFireMotionConnection(
+        endpoint, "/v1/animation/jobs/$jobId", apiKey, installId, "GET"
+    )
+    try {
+        val body = readFireMotionResponse(connection, 512 * 1024)
+        return JSONObject(body.toString(Charsets.UTF_8))
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private suspend fun pollFireMotionJob(
+    endpoint: String,
+    apiKey: String,
+    installId: String,
+    jobId: String,
+    onStatus: (String) -> Unit
+): FireMotionFile {
+    val deadline = System.currentTimeMillis() + 30L * 60L * 60L * 1000L
+    while (System.currentTimeMillis() < deadline) {
+        val response = withContext(Dispatchers.IO) {
+            fetchFireMotionJobStatus(endpoint, apiKey, installId, jobId)
         }
-        require(mime == expected) { "Сервер вернул неожиданный MIME-тип." }
-        return FireMotionFile(
-            fileName = File(fileName).name.take(120).ifBlank { "FireMotion-result.$format" },
-            mimeType = mime,
-            format = format,
-            bytes = bytes,
-            model = response.optString("model", model)
-        )
+        when (response.optString("status")) {
+            "queued" -> onStatus("Задание в очереди сервера. Модели на телефон не скачиваются.")
+            "running" -> onStatus("FireMotion создаёт ролик на сервере. Максимальное время задания — 30 часов.")
+            "completed" -> {
+                val format = response.optString("output_format")
+                val mime = response.optString("mime_type")
+                val expected = when (format) {
+                    "mp4" -> "video/mp4"
+                    "project-zip" -> "application/zip"
+                    else -> throw IllegalStateException("Сервер вернул неподдерживаемый формат.")
+                }
+                require(mime == expected) { "Сервер вернул неожиданный MIME-тип." }
+                val name = response.optString("file_name", "FireMotion-result.$format")
+                return FireMotionFile(
+                    jobId = jobId,
+                    fileName = File(name).name.take(120).ifBlank { "FireMotion-result.$format" },
+                    mimeType = mime,
+                    format = format,
+                    model = "firemotion-server"
+                )
+            }
+            "failed" -> throw IllegalStateException(
+                response.optString("error").ifBlank { "Сервер не смог завершить рендер." }
+            )
+            else -> throw IllegalStateException("Неизвестный статус задания FireMotion.")
+        }
+        delay(10_000)
+    }
+    throw IllegalStateException("Истекло максимальное время ожидания задания (30 часов).")
+}
+
+private fun downloadFireMotionResult(
+    endpoint: String,
+    apiKey: String,
+    installId: String,
+    jobId: String,
+    targetUri: Uri,
+    resolver: android.content.ContentResolver,
+    expectedMimeType: String
+) {
+    val connection = openFireMotionConnection(
+        endpoint, "/v1/animation/jobs/$jobId/download", apiKey, installId, "GET"
+    )
+    try {
+        val code = connection.responseCode
+        if (code !in 200..299) {
+            val errorBody = readFireMotionResponse(connection, 512 * 1024)
+            val detail = runCatching {
+                JSONObject(errorBody.toString(Charsets.UTF_8)).optString("detail")
+            }.getOrNull()
+            throw IllegalStateException(detail?.takeIf { it.isNotBlank() } ?: "HTTP $code")
+        }
+
+        val actualMime = connection.contentType?.substringBefore(";")?.trim().orEmpty()
+        require(actualMime == expectedMimeType) { "Сервер вернул неожиданный тип файла." }
+        val expectedLength = connection.contentLengthLong
+        if (expectedLength > 5L * 1024L * 1024L * 1024L) {
+            throw IllegalStateException("Файл превышает лимит FireMotion в 5 ГБ.")
+        }
+        val output = resolver.openOutputStream(targetUri, "w")
+            ?: throw IllegalStateException("Не удалось открыть выбранное место для сохранения.")
+        var total = 0L
+        connection.inputStream.use { input ->
+            output.use { destination ->
+                val buffer = ByteArray(128 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > 5L * 1024L * 1024L * 1024L) {
+                        throw IllegalStateException("Файл превышает лимит FireMotion в 5 ГБ.")
+                    }
+                    destination.write(buffer, 0, count)
+                }
+                destination.flush()
+            }
+        }
+        require(total > 0L && (expectedLength < 0L || total == expectedLength)) {
+            "Скачивание завершилось не полностью."
+        }
     } finally {
         connection.disconnect()
     }
