@@ -45,7 +45,7 @@ The coordinator stores the task/result temporarily in its SQLite P2P database. C
 - Server-only `FIREMIND_P2P_TOKEN_PEPPER` hashes unique worker tokens.
 - Each worker receives a random token once; the worker agent saves it locally with restrictive file permissions where supported.
 - Worker capabilities are allowlisted. v1 only accepts `kimodo-soma-rp-v1.2-bvh`.
-- Workers execute a fixed argument list with `shell=False`; no remote shell commands or arbitrary scripts are accepted.
+- The worker checks that the locally installed `kimodo_gen` CLI starts before registration, executes a fixed argument list with `shell=False`, and passes an allowlisted environment to the model process; no remote shell commands, arbitrary scripts, or API tokens are forwarded.
 - Tasks and results have size limits, leases, ownership checks, file-format checks and per-installation quotas.
 - The worker is started manually by the device owner. This script does not install a background service, autorun, or use devices without consent.
 - The production inference gate remains closed until the responsible adult project operator completes security, privacy, provider/peer location, and deployment review.
