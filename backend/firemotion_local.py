@@ -271,16 +271,22 @@ def sphere(name, location, scale, mat, bone=None, segments=32, rings=20):
     return obj
 
 def cylinder(name, location, radius, depth, mat, bevel=0.05):
-    bpy.ops.mesh.primitive_cylinder_add(vertices=64, radius=radius, depth=depth, location=location)
-    obj = bpy.context.object
+    if VOXEL_STYLE:
+        bpy.ops.mesh.primitive_cube_add(size=1, location=location)
+        obj = bpy.context.object
+        obj.scale = (radius * 2.0, radius * 2.0, depth)
+        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    else:
+        bpy.ops.mesh.primitive_cylinder_add(vertices=64, radius=radius, depth=depth, location=location)
+        obj = bpy.context.object
+        if bevel:
+            modifier = obj.modifiers.new("Soft machined edges", "BEVEL")
+            modifier.width = bevel
+            modifier.segments = 3
+            obj.modifiers.new("Weighted corner normals", "WEIGHTED_NORMAL")
+        smooth(obj)
     obj.name = name
     obj.data.materials.append(mat)
-    smooth(obj)
-    if bevel:
-        modifier = obj.modifiers.new("Soft machined edges", "BEVEL")
-        modifier.width = bevel
-        modifier.segments = 3
-        obj.modifiers.new("Weighted corner normals", "WEIGHTED_NORMAL")
     return obj
 
 def area_light(name, location, energy, color, size, target):
@@ -745,12 +751,12 @@ for shot in shots:
     if "door" in selected_props:
         door_pivot.rotation_euler[2] = 0.0
         door_pivot.keyframe_insert(data_path="rotation_euler", frame=start_frame)
-        door_pivot.rotation_euler[2] = -1.18 if action_name == "open" else 0.0
+        door_pivot.rotation_euler[2] = -1.18 if action_name in {"open", "hide"} else 0.0
         door_pivot.keyframe_insert(data_path="rotation_euler", frame=end_frame)
     if "chest" in selected_props:
         chest_pivot.rotation_euler[1] = 0.0
         chest_pivot.keyframe_insert(data_path="rotation_euler", frame=start_frame)
-        chest_pivot.rotation_euler[1] = -0.92 if action_name == "open" else 0.0
+        chest_pivot.rotation_euler[1] = -0.92 if action_name in {"open", "collect"} else 0.0
         chest_pivot.keyframe_insert(data_path="rotation_euler", frame=end_frame)
     if "portal" in selected_props:
         portal_ring.rotation_euler[1] = 0.0
@@ -990,11 +996,76 @@ for animation in bpy.data.actions:
             for point in fcurve.keyframe_points:
                 point.interpolation = "CONSTANT" if fcurve.data_path == "hide_render" else "BEZIER"
 
-if companion_rig is not None and rig.animation_data and rig.animation_data.action:
-    companion_rig.animation_data_create()
-    companion_rig.animation_data.action = rig.animation_data.action
-    if hasattr(companion_rig.animation_data, "action_slot") and hasattr(rig.animation_data, "action_slot"):
-        companion_rig.animation_data.action_slot = rig.animation_data.action_slot
+if companion_rig is not None:
+    # The second actor gets an independent performance instead of a duplicate of
+    # the protagonist's exact animation. Dialogue turns drive the speaking role.
+    companion_rig.animation_data_clear()
+    companion_root = companion_rig.pose.bones["root"]
+    companion_spine = companion_rig.pose.bones["spine"]
+    companion_head = companion_rig.pose.bones["head"]
+    companion_arm_l = companion_rig.pose.bones["upper_arm.L"]
+    companion_arm_r = companion_rig.pose.bones["upper_arm.R"]
+    companion_fore_l = companion_rig.pose.bones["lower_arm.L"]
+    companion_fore_r = companion_rig.pose.bones["lower_arm.R"]
+    companion_leg_l = companion_rig.pose.bones["upper_leg.L"]
+    companion_leg_r = companion_rig.pose.bones["upper_leg.R"]
+    companion_bones = (
+        companion_root, companion_spine, companion_head,
+        companion_arm_l, companion_arm_r, companion_fore_l, companion_fore_r,
+        companion_leg_l, companion_leg_r,
+    )
+    for pose_bone in companion_bones:
+        pose_bone.rotation_mode = "XYZ"
+    companion_shot_index = 0
+    for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
+        time = (frame - 1) / FPS
+        while (companion_shot_index + 1 < len(shots)
+               and time >= float(shots[companion_shot_index]["end_seconds"])):
+            companion_shot_index += 1
+        shot = shots[companion_shot_index]
+        speaker_index = int(shot.get("speaker_index", 0))
+        has_dialogue = bool(shot.get("speaker"))
+        companion_is_speaking = has_dialogue and speaker_index == 1
+        primary_is_listening = has_dialogue and speaker_index == 1
+        local_time = max(0.0, time - float(shot["start_seconds"]))
+        beat_phase = local_time * math.tau / 2.4
+        companion_root.location = (0.0, 0.0, 0.018 * math.sin(beat_phase * 1.7))
+        companion_spine.rotation_euler = (0.012 * math.sin(beat_phase), 0.0, 0.025 * math.sin(beat_phase * 0.7))
+        companion_head.rotation_euler = (0.025 * math.sin(beat_phase * 1.3), 0.0, 0.10 + 0.035 * math.sin(beat_phase))
+        companion_arm_l.rotation_euler = (0.0, 0.025 * math.sin(beat_phase), 0.025)
+        companion_arm_r.rotation_euler = (0.0, -0.025 * math.sin(beat_phase), -0.025)
+        companion_fore_l.rotation_euler = (0.0, 0.0, 0.02 * math.sin(beat_phase))
+        companion_fore_r.rotation_euler = (0.0, 0.0, -0.02 * math.sin(beat_phase))
+        companion_leg_l.rotation_euler = (0.012 * math.sin(beat_phase), 0.0, 0.0)
+        companion_leg_r.rotation_euler = (-0.012 * math.sin(beat_phase), 0.0, 0.0)
+        if companion_is_speaking:
+            # Subtle speech gestures: alternating hand emphasis and natural nods.
+            companion_head.rotation_euler.x = 0.07 * math.sin(beat_phase * 2.0)
+            companion_arm_r.rotation_euler = (0.0, -0.20 - 0.09 * math.sin(beat_phase * 1.5), -0.16)
+            companion_fore_r.rotation_euler = (0.0, 0.0, 0.30 + 0.10 * math.sin(beat_phase * 1.5))
+            companion_arm_l.rotation_euler = (0.0, -0.08, 0.08)
+        else:
+            # Listening performance: hold eye-line, small nods and relaxed hands.
+            nod = 0.045 if math.sin(beat_phase * 0.65) > 0.82 else 0.0
+            companion_head.rotation_euler.x = nod
+            companion_arm_r.rotation_euler = (0.0, 0.015, -0.035)
+            companion_fore_r.rotation_euler = (0.0, 0.0, -0.015)
+        for pose_bone in companion_bones:
+            pose_bone.keyframe_insert(
+                data_path="location" if pose_bone.name == "root" else "rotation_euler",
+                frame=frame,
+            )
+        if primary_is_listening:
+            # The first actor listens while the second character owns the line.
+            head.rotation_euler = (0.018 * math.sin(beat_phase), 0.0, -0.18)
+            spine.rotation_euler = (0.0, 0.0, -0.035)
+            arm_l.rotation_euler = (0.0, 0.025, 0.035)
+            arm_r.rotation_euler = (0.0, -0.025, -0.035)
+            fore_l.rotation_euler = (0.0, 0.0, 0.015)
+            fore_r.rotation_euler = (0.0, 0.0, -0.015)
+            for pose_bone in (head, spine, arm_l, arm_r, fore_l, fore_r):
+                pose_bone.keyframe_insert(data_path="rotation_euler", frame=frame)
+
 scene.frame_set(1)
 bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 bpy.ops.render.render(animation=True)
