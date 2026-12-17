@@ -5,7 +5,7 @@ from firemotion_story import build_storyboard
 
 class FireMotionStoryTests(unittest.TestCase):
     def test_scenario_becomes_multiple_ordered_shots(self):
-        script = """СЦЕНА 1 — Лес
+        script = "Сцена 1 — город\nГерой идёт по улице.\n\nСцена 2 — космос\nГерой смотрит на планету."
 Герой: Рэйвен входит в лес.
 Реплика: Где же выход?
 
