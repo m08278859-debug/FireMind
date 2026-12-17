@@ -85,6 +85,10 @@ class FireMotionLocalTests(unittest.TestCase):
         self.assertEqual(plan["character"], "original_voxel_creator")
         self.assertIn('VOXEL_STYLE = cfg.get("visual_style") == "voxel"', _BLENDER_SCRIPT)
         self.assertIn("bpy.ops.mesh.primitive_cube_add(size=1, location=location)", _BLENDER_SCRIPT)
+        self.assertIn("jump_progress = min(1.0, segment_time / jump_duration)", _BLENDER_SCRIPT)
+        self.assertIn("shot_focus.keyframe_insert(data_path=\"location\", frame=end_frame)", _BLENDER_SCRIPT)
+        self.assertIn('elif action == "fall":', _BLENDER_SCRIPT)
+        self.assertIn('elif action in ("walk", "run", "sneak"):', _BLENDER_SCRIPT)
         self.assertIn("if VOXEL_STYLE:", _BLENDER_SCRIPT)
         self.assertIn("radius * 2.0, radius * 2.0, depth", _BLENDER_SCRIPT)
 
@@ -153,6 +157,8 @@ Nova: Я активирую панель.""",
     def test_blender_scene_has_animated_facial_features(self):
         self.assertIn("eye_objects", _BLENDER_SCRIPT)
         self.assertIn("blink_envelope", _BLENDER_SCRIPT)
+        self.assertIn('expression == "worried"', _BLENDER_SCRIPT)
+        self.assertIn('expression == "sad"', _BLENDER_SCRIPT)
         self.assertIn("Animated mouth", _BLENDER_SCRIPT)
         self.assertIn("mouth.keyframe_insert", _BLENDER_SCRIPT)
 
