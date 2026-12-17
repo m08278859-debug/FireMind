@@ -159,7 +159,7 @@ def _camera_for_shot(
 ) -> str:
     if index == 0 and total > 1:
         return "wide"
-    if action in {"run", "walk", "climb"}:
+    if action in {"run", "walk", "climb", "sneak"}:
         return "tracking"
     if action in {"jump", "fall", "sneak"}:
         return "low"
@@ -177,7 +177,7 @@ def _camera_for_shot(
 
 
 def _camera_move(action: str, camera: str, speaker: str) -> str:
-    if action in {"run", "walk", "climb"}:
+    if action in {"run", "walk", "climb", "sneak"}:
         return "tracking"
     if action == "jump":
         return "crane_up"
