@@ -314,10 +314,13 @@ sphere("Neck", (0, 0, 1.68), (0.15, 0.15, 0.20), skin, "head")
 sphere("Head", (0, 0, 1.98), (0.39, 0.34, 0.43), skin, "head")
 sphere("Hair cap", (0, 0.025, 2.25), (0.405, 0.35, 0.24), hair, "head")
 sphere("Hair fringe", (0, -0.26, 2.15), (0.27, 0.12, 0.13), hair, "head")
+eye_objects = []
 for eye_x in (-0.14, 0.14):
-    sphere("Eye", (eye_x, -0.318, 2.015), (0.045, 0.025, 0.064), eye, "head", 20, 12)
+    eye_obj = sphere("Eye", (eye_x, -0.318, 2.015), (0.045, 0.025, 0.064), eye, "head", 20, 12)
+    eye_objects.append(eye_obj)
     sphere("Eye highlight", (eye_x - 0.012, -0.342, 2.04), (0.012, 0.009, 0.016), white, "head", 12, 8)
 sphere("Nose", (0, -0.345, 1.97), (0.045, 0.035, 0.055), skin, "head", 20, 12)
+mouth = sphere("Animated mouth", (0, -0.35, 1.855), (0.052, 0.022, 0.022), eye, "head", 24, 12)
 # Fixed gentle smile built from a bevelled curve.
 smile_curve = bpy.data.curves.new("Friendly smile", "CURVE")
 smile_curve.dimensions = "3D"
@@ -496,6 +499,19 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
         arm_r.rotation_euler = (0.0, -0.22, -0.12 * math.sin(phase))
         fore_l.rotation_euler = (0.0, 0, -0.35 - 0.18 * abs(math.sin(phase * 2)))
         fore_r.rotation_euler = (0.0, 0, 0.35 + 0.18 * abs(math.sin(phase * 2)))
+    # Procedural facial performance: periodic blinks plus speaking-like mouth motion.
+    blink_period = FPS * 3
+    blink_phase = frame % blink_period
+    blink_envelope = max(0.0, 1.0 - abs(blink_phase - FPS * 1.5) / 2.0)
+    for eye_obj in eye_objects:
+        eye_obj.scale.z = max(0.10, 1.0 - 0.90 * blink_envelope)
+        eye_obj.keyframe_insert(data_path="scale", frame=frame)
+    if action in ("present", "nod"):
+        mouth.scale.z = 0.25 + 1.05 * (0.5 + 0.5 * math.sin(phase * 5.0))
+    else:
+        mouth.scale.z = 0.30 + 0.05 * math.sin(phase * 2.0)
+    mouth.keyframe_insert(data_path="scale", frame=frame)
+
     for pose_bone in (root, spine, head, arm_l, arm_r, fore_l, fore_r, leg_l, leg_r):
         pose_bone.keyframe_insert(data_path="location" if pose_bone.name == "root" else "rotation_euler", frame=frame)
 
