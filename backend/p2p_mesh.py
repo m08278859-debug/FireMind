@@ -11,6 +11,7 @@ import asyncio
 import base64
 import json
 import os
+import hashlib
 import secrets
 import sqlite3
 import time
@@ -34,7 +35,8 @@ def _connect() -> sqlite3.Connection:
             worker_id TEXT PRIMARY KEY,
             capabilities TEXT NOT NULL,
             last_seen REAL NOT NULL,
-            status TEXT NOT NULL DEFAULT 'online'
+            status TEXT NOT NULL DEFAULT 'online',
+            auth_hash TEXT NOT NULL DEFAULT ''
         )
     """)
     conn.execute("""
@@ -73,15 +75,28 @@ def register_worker(worker_id: str, capabilities: Any) -> dict[str, Any]:
         raise ValueError("worker_id must contain 8 to 80 characters")
     caps = _clean_capabilities(capabilities)
     now = time.time()
+    worker_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(worker_token.encode("utf-8")).hexdigest()
     with _connect() as conn:
         conn.execute(
-            """INSERT INTO p2p_workers(worker_id, capabilities, last_seen, status)
-               VALUES(?,?,?,'online')
+            """INSERT INTO p2p_workers(worker_id, capabilities, last_seen, status, auth_hash)
+               VALUES(?,?,?,'online',?)
                ON CONFLICT(worker_id) DO UPDATE SET
-               capabilities=excluded.capabilities,last_seen=excluded.last_seen,status='online'""",
-            (worker_id, json.dumps(caps), now),
+               capabilities=excluded.capabilities,last_seen=excluded.last_seen,
+               status='online',auth_hash=excluded.auth_hash""",
+            (worker_id, json.dumps(caps), now, token_hash),
         )
-    return {"worker_id": worker_id, "capabilities": caps, "lease_seconds": LEASE_SECONDS}
+    return {"worker_id": worker_id, "worker_token": worker_token, "capabilities": caps, "lease_seconds": LEASE_SECONDS}
+
+
+def authenticate_worker(worker_id: str, worker_token: str) -> bool:
+    token_hash = hashlib.sha256(worker_token.encode("utf-8")).hexdigest()
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT auth_hash FROM p2p_workers WHERE worker_id=? AND status='online'",
+            (worker_id,),
+        ).fetchone()
+    return bool(row and secrets.compare_digest(row["auth_hash"], token_hash))
 
 
 def heartbeat_worker(worker_id: str) -> bool:
@@ -120,22 +135,23 @@ def enqueue_job(model_id: str, output_format: str, payload: dict[str, Any]) -> s
     return job_id
 
 
-def claim_job(worker_id: str, capabilities: Any) -> dict[str, Any] | None:
-    caps = set(_clean_capabilities(capabilities))
+def claim_job(worker_id: str) -> dict[str, Any] | None:
     now = time.time()
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute(
-            "SELECT * FROM p2p_jobs WHERE status='queued' ORDER BY created_at LIMIT 1"
+        worker = conn.execute(
+            "SELECT capabilities,last_seen FROM p2p_workers WHERE worker_id=? AND status='online'",
+            (worker_id,),
         ).fetchone()
-        while row is not None and row["model_id"] not in caps:
-            conn.execute(
-                "UPDATE p2p_jobs SET status='rejected',error='No compatible worker capability',updated_at=? WHERE job_id=?",
-                (now, row["job_id"]),
-            )
-            row = conn.execute(
-                "SELECT * FROM p2p_jobs WHERE status='queued' ORDER BY created_at LIMIT 1"
-            ).fetchone()
+        if worker is None or worker["last_seen"] < now - LEASE_SECONDS:
+            conn.commit()
+            return None
+        caps = set(json.loads(worker["capabilities"]))
+        placeholders = ",".join("?" for _ in caps)
+        row = conn.execute(
+            f"SELECT * FROM p2p_jobs WHERE status='queued' AND model_id IN ({placeholders}) ORDER BY created_at LIMIT 1",
+            tuple(caps),
+        ).fetchone()
         if row is None:
             conn.commit()
             return None
