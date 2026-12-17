@@ -42,3 +42,15 @@ This feature creates still images only. It is not a video model, motion model, 3
 - Pinned source commit: e11fe9ae04cefdf964345670eea0427e4d0049a3
 - License: Apache-2.0; source LICENSE and NOTICE are copied into APK third-party notices.
 - The runtime is built into FireMind's ARM64 JNI library; it runs locally on the phone.
+
+
+## Cloud FireMotion model
+
+- Model deployment: `sprited/kimodo` on Replicate, pinned to version `17111248e89aa145d768cc1e5f7baae228f69d854b996b860becfee287379545`.
+- Model family: NVIDIA Kimodo.
+- Deployment status: unofficial community deployment; it is not operated by NVIDIA.
+- Output formats exposed by FireMind: GLB and BVH.
+- No Kimodo weights are bundled into or downloaded by the Android app. Generation runs on the hosted provider using the server-only `REPLICATE_API_TOKEN`.
+- Follow the upstream Kimodo/NVIDIA Open Model License, Meta Llama 3 and LLM2Vec terms, and the hosting provider's terms. This repository does not redistribute those weights.
+- The model generates skeletal motion data. It does not supply a finished character mesh, production rig retargeting, facial performance, or a finished scene.
+- Provider requests may consume paid credits. The adult project operator must manage provider access and secrets; no provider token is included in this repository.
