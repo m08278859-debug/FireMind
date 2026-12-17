@@ -7,25 +7,54 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from security_core import inspect_user_text
+
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
 FIREMIND_API_KEY = os.getenv("FIREMIND_API_KEY", "").strip()
-ALLOWED_ORIGINS = [item.strip() for item in os.getenv("FIREMIND_ALLOWED_ORIGINS", "*").split(",") if item.strip()]
+_PLACEHOLDER_KEYS = {
+    "",
+    "replace-this-with-a-long-random-secret",
+    "replace_with_unique_random_64_char_secret_not_this_text",
+}
+ALLOWED_ORIGINS = [
+    item.strip()
+    for item in os.getenv("FIREMIND_ALLOWED_ORIGINS", "").split(",")
+    if item.strip() and item.strip() != "*"
+]
 
-app = FastAPI(title="FireMind API", version="0.1.0")
+app = FastAPI(title="FireMind API", version="0.2.0")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS or ["*"],
-    allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Authorization", "Content-Type"],
-)
+# Native Android clients do not need CORS. Browser clients must explicitly list
+# their HTTPS origins; wildcard origins are deliberately ignored.
+if ALLOWED_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=ALLOWED_ORIGINS,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+
+@app.middleware("http")
+async def privacy_and_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store, private"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
 
 
 def require_auth(authorization: str | None) -> None:
-    # When a key is configured, require it. Never place the server key in the APK.
-    if not FIREMIND_API_KEY:
-        return
+    # Fail closed. A missing or example key must never disable authentication.
+    if FIREMIND_API_KEY in _PLACEHOLDER_KEYS or len(FIREMIND_API_KEY) < 32:
+        raise HTTPException(
+            status_code=503,
+            detail="API authentication is not configured; inference is disabled",
+        )
+
     expected = f"Bearer {FIREMIND_API_KEY}"
     if authorization is None or not hmac.compare_digest(authorization, expected):
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
@@ -33,7 +62,7 @@ def require_auth(authorization: str | None) -> None:
 
 @app.get("/")
 async def root() -> dict[str, str]:
-    return {"name": "FireMind API", "status": "gateway-online", "model": "Fire 1"}
+    return {"name": "FireMind API", "status": "gateway-online"}
 
 
 @app.get("/health")
@@ -44,10 +73,65 @@ async def health() -> JSONResponse:
         model_status = "ready" if response.is_success else "starting"
     except httpx.HTTPError:
         model_status = "unavailable"
+
     status_code = 200 if model_status == "ready" else 503
     return JSONResponse(
         status_code=status_code,
         content={"gateway": "online", "model_server": model_status},
+    )
+
+
+def _validate_messages(payload: Any) -> list[dict[str, str]]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("messages"), list):
+        raise HTTPException(status_code=400, detail="Expected a messages array")
+
+    incoming = payload["messages"]
+    if not incoming or len(incoming) > 40:
+        raise HTTPException(status_code=400, detail="Expected between 1 and 40 messages")
+
+    validated: list[dict[str, str]] = []
+    total_chars = 0
+
+    for item in incoming:
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=400, detail="Each message must be an object")
+
+        # Clients cannot inject system/developer instructions or tool calls.
+        role = item.get("role")
+        content = item.get("content")
+        if role not in {"user", "assistant"} or not isinstance(content, str):
+            raise HTTPException(status_code=400, detail="Only plain user/assistant text messages are supported")
+
+        if len(content) > 8_000:
+            raise HTTPException(status_code=413, detail="A message is too long")
+
+        total_chars += len(content)
+        if total_chars > 24_000:
+            raise HTTPException(status_code=413, detail="Conversation text is too large")
+
+        validated.append({"role": role, "content": content})
+
+    if not any(item["role"] == "user" for item in validated):
+        raise HTTPException(status_code=400, detail="At least one user message is required")
+
+    return validated
+
+
+def _blocked_response(message: str, category: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=200,
+        content={
+            "id": "firemind-policy",
+            "object": "chat.completion",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": message},
+                    "finish_reason": "content_filter",
+                }
+            ],
+            "firemind": {"blocked": True, "category": category},
+        },
     )
 
 
@@ -58,8 +142,12 @@ async def chat_completions(
 ) -> JSONResponse:
     require_auth(authorization)
 
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json":
+        raise HTTPException(status_code=415, detail="Content-Type must be application/json")
+
     raw_body = await request.body()
-    if len(raw_body) > 1_000_000:
+    if len(raw_body) > 100_000:
         raise HTTPException(status_code=413, detail="Request is too large")
 
     try:
@@ -67,16 +155,30 @@ async def chat_completions(
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Invalid JSON body") from exc
 
-    if not isinstance(payload, dict) or not isinstance(payload.get("messages"), list):
-        raise HTTPException(status_code=400, detail="Expected a messages array")
-    if len(payload["messages"]) > 40:
-        raise HTTPException(status_code=400, detail="Too many messages in one request")
+    messages = _validate_messages(payload)
+
+    # This is a conservative topic/secret gate, not the planned 45-filter and
+    # six-model security system. It intentionally runs before any model request.
+    for message in messages:
+        if message["role"] != "user":
+            continue
+        decision = inspect_user_text(message["content"])
+        if decision.blocked:
+            return _blocked_response(decision.reply, decision.category)
+
+    model_payload = {
+        "model": "fire-1",
+        "messages": messages,
+        "max_tokens": 512,
+        "temperature": 0.7,
+        "stream": False,
+    }
 
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=10.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0)) as client:
             upstream = await client.post(
                 f"{LLAMA_SERVER_URL}/v1/chat/completions",
-                json=payload,
+                json=model_payload,
                 headers={"Content-Type": "application/json"},
             )
     except httpx.TimeoutException as exc:
@@ -84,9 +186,19 @@ async def chat_completions(
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail="Model server is unavailable") from exc
 
+    if not upstream.is_success:
+        # Do not expose host paths, stack traces, or raw provider diagnostics.
+        raise HTTPException(status_code=503, detail="Model service returned an error")
+
     try:
         result = upstream.json()
-    except ValueError:
-        result = {"error": {"message": "Model server returned an invalid response"}}
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="Model service returned an invalid response") from exc
 
-    return JSONResponse(status_code=upstream.status_code, content=result)
+    if not isinstance(result, dict) or not isinstance(result.get("choices"), list):
+        raise HTTPException(status_code=502, detail="Model service returned an invalid response")
+
+    # The gateway does not persist prompts or completions and does not log their
+    # contents. The operating system, reverse proxy, host, or model runtime may
+    # still have separate logs/snapshots unless separately configured.
+    return JSONResponse(status_code=200, content=result)
