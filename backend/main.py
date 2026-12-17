@@ -679,9 +679,9 @@ async def p2p_worker_fail(
     if not isinstance(message, str):
         message = "Worker could not process the task"
     try:
-        fail_job(worker_id, job_id, message)
+        state = fail_job(worker_id, job_id, message)
         heartbeat_worker(worker_id)
-        return {"job_id": job_id, "status": "failed"}
+        return {"job_id": job_id, "status": state}
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)[:160]) from exc
 
