@@ -3,12 +3,11 @@ services:
     image: python:3.12-slim
     environment:
       MODEL_URL: ${MODEL_URL:-https://huggingface.co/Fire100/Fire_1/resolve/main/qwen2.5-coder-0.5b-instruct-q4_k_m%20(1).gguf}
+      HF_TOKEN: ${HF_TOKEN:-}
     volumes:
       - firemind-model:/models
-    command:
-      - python
-      - -c
-      - "import os, urllib.request; os.makedirs('/models', exist_ok=True); p='/models/fire-1.gguf'; u=os.environ['MODEL_URL']; urllib.request.urlretrieve(u, p); print('Downloaded model to', p)"
+      - ./infra/download_model.py:/scripts/download_model.py:ro
+    command: ["python", "/scripts/download_model.py"]
     restart: "no"
 
   llama:
@@ -21,12 +20,16 @@ services:
     command:
       - -m
       - /models/fire-1.gguf
+      - --alias
+      - fire-1
       - --host
       - 0.0.0.0
       - --port
       - "8080"
       - --ctx-size
       - "2048"
+      - --threads
+      - "2"
       - --n-predict
       - "512"
     expose:
@@ -42,7 +45,8 @@ services:
       FIREMIND_API_KEY: ${FIREMIND_API_KEY:?Set FIREMIND_API_KEY in .env before starting}
       FIREMIND_ALLOWED_ORIGINS: ${FIREMIND_ALLOWED_ORIGINS:-*}
     ports:
-      - "8000:8000"
+      # Host Nginx terminates HTTPS. Do not expose the API port directly.
+      - "127.0.0.1:8000:8000"
     restart: unless-stopped
 
 volumes:
