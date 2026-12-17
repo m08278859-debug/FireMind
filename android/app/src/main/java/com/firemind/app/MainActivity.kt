@@ -778,7 +778,7 @@ private fun requestFireMindUsage(endpoint: String, apiKey: String, installId: St
             val state = if (data.optBoolean("enabled")) "доступно" else "не настроено"
             return "${data.getInt("remaining")}/${data.getInt("limit")} ($state)"
         }
-        return "Остаток: глубокое мышление ${remaining("deep_reasoning")} · изображения ${remaining("image_generation")} · видео ${remaining("video_generation")}"
+        return "Остаток: глубокое мышление ${remaining("deep_reasoning")} · изображения ${remaining("image_generation")} · видео ${remaining("video_generation")} · анимация ${remaining("animation_generation")}"
     } finally {
         connection.disconnect()
     }
