@@ -52,7 +52,7 @@ CERT_DIR="/etc/letsencrypt/live/$PUBLIC_IP"
 
 log "Configuring HTTPS reverse proxy..."
 cat >/etc/nginx/conf.d/firemind-rate-limit.conf <<'NGINX'
-limit_req_zone $binary_remote_addr zone=firemind_api:10m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=firemind_api:10m rate=2r/s;
 NGINX
 
 cat >/etc/nginx/sites-available/firemind <<NGINX
@@ -77,9 +77,11 @@ server {
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;
 
+    access_log off;
     client_max_body_size 1m;
     location / {
-        limit_req zone=firemind_api burst=20 nodelay;
+        limit_req zone=firemind_api burst=6 nodelay;
+        limit_req_status 429;
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
@@ -122,7 +124,8 @@ log "Generating a private API key..."
 API_KEY="$(openssl rand -hex 32)"
 cat >"$APP_DIR/.env" <<ENV
 FIREMIND_API_KEY=$API_KEY
-FIREMIND_ALLOWED_ORIGINS=*
+FIREMIND_ALLOWED_ORIGINS=
+FIREMIND_ENV=production
 MODEL_URL=$MODEL_URL
 ENV
 chmod 600 "$APP_DIR/.env"
