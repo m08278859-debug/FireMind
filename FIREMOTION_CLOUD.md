@@ -1,52 +1,50 @@
-# FireMotion cloud studio
+# FireMotion — бесплатная самохостящаяся 3D-студия
 
-Fire 1 remains the universal text/coding assistant. FireMotion is a separate animation director/orchestrator: the user sends one brief, and the backend automatically selects an internal motion or video engine based on the requested deliverable. The Android app is only the interface; it does not run these cloud models or download their weights.
+FireMotion is the only animation product shown to the user. It runs a constrained procedural 3D scene builder on the FireMind backend using Blender Eevee. The Android app only sends a prompt and downloads the finished file; animation rendering does not run on the phone and does not use other user devices.
 
-## Public model layout
+## No paid inference providers
 
-- **Fire 1** — universal model for chat and coding.
-- **FireMotion** — the only animation system shown to the user. It automatically routes to two specialist motion engines (Kimodo and Uthana) and the existing short-video renderer when MP4 is requested. Users do not choose provider models manually.
-- Uthana automatic routing is disabled unless both `FIREMOTION_UTHANA_ENABLED=1` and `FIREMOTION_AUTO_USE_PAID=1` are set by the server operator. This prevents accidental paid inference.
+The Replicate Kimodo and Uthana adapters and the Hugging Face Inference Providers video route have been retired. FireMotion does not require REPLICATE_API_TOKEN, HF_TOKEN, provider credits, or paid model endpoints. There are no paid model toggles in Docker Compose or the Android studio.
 
-## Internal generation engines
+Blender and ffmpeg are free software. This removes per-request AI-provider charges, but the server still uses CPU, memory, electricity, storage, and network bandwidth. Server hosting may have a cost.
 
-### Kimodo text-to-motion
-- Provider model: \`sprited/kimodo\` on Replicate.
-- Pinned version: \`17111248e89aa145d768cc1e5f7baae228f69d854b996b860becfee287379545\`.
-- Exports: GLB and BVH. The FireMind adapter exports joint animation without the default bone/joint stand-in, making it more suitable for retargeting to a real rig.
-- Supports period-separated sequential action segments; FireMotion apportions the requested total clip duration across them.
-- Generates skeletal motion, not a fully modeled/textured character or finished film.
+## What it creates
 
-### Uthana Diffusion v2 (optional, paid)
-- Model: \`uthana/text-to-motion-diffusion-v2\` on Replicate.
-- Outputs: GLB or FBX with a rigged biped character.
-- Produces body motion only; no facial animation or scene physics.
-- Disabled by default; enabling it requires a responsible adult server operator to review current terms and cost.
+The renderer constructs an original stylized mascot with a simple armature, materials, face, clothing and a fixed studio stage. It adds three-point lighting, neon accents, a camera move, a title card and smooth keyframed body motion.
 
-### Wan 2.2 video
-- Provider: Hugging Face Inference Providers.
-- Output: MP4 video, not editable keyframes or a Blender scene.
+Built-in scene presets: studio, gaming, podcast, stage and outdoor.
+Built-in neutral actions: presenting, greeting/waving, walking, dancing, nodding, turning and clapping. Up to four recognized actions can be sequenced in one clip.
 
-## Automatic routing
+Exports:
+- MP4: 1280×720, 24 fps, 2–8 seconds.
+- Project ZIP: MP4 + editable Blender scene project + storyboard JSON + readme.
 
-`POST /v1/animation/generate` accepts `model: firemotion` with `output_format` set to `glb`, `bvh`, `fbx`, or `mp4`. The server chooses the compatible configured engine. `fbx` and automatic Uthana selection require explicit paid-engine opt-in. The Android studio exposes one FireMotion entry rather than separate provider buttons.
+The renderer never imports user images, videos, external models, arbitrary Blender scripts, fonts supplied by users, or arbitrary titles. User text is only used to choose from the fixed safe scene/action lists; it is not copied into the rendered video.
 
-This is engine selection, not a finished professional creator pipeline: the current motion models produce short skeletal/rigged motion, and the MP4 renderer produces short video clips. Automated storyboarding, character/asset creation, facial acting, multi-shot continuity, sound design, editing, scene rendering, and SFM project export are not yet integrated.
+## Important quality boundaries
 
-## Shared safety pipeline
+This is a procedural 3D motion-graphics starter engine, not a generative AI animator or a replacement for a professional animator. It creates one reusable stylized character and a small set of safe gestures and scenes. It does not create custom realistic characters, detailed skin/clothing textures, lip-sync, facial acting, speech, music, complex object interaction, physics, multi-character acting, arbitrary environments, or Source Filmmaker projects. It cannot promise professional blogger-quality output for every idea.
 
-All universal-text, Kimodo, Uthana, Wan, and image-generation prompts pass the same FM01–FM45 deterministic local rules. Supplemental age-appropriate restrictions also block explicit sexual content, sexual exploitation, graphic violence, self-harm instructions/depictions, dangerous challenges, deepfakes, weapon/explosive generation, substance promotion, and extremist recruitment/propaganda. The universal text model's response is checked again before it reaches the app.
+The included ZIP contains an editable Blender project so the scene, camera, lights, materials and keyframes can be refined in desktop Blender.
 
-**Generated-media safety limitation:** prompt screening cannot inspect the actual pixels or animation stored in generated files. FireMind does not yet have an independently validated visual moderation model. Consequently all image, video and 3D animation endpoints fail closed and do not return generated files until visual moderation is implemented and tested. The automatic router does not bypass this gate. A provider's own filters, output filenames, MIME types and file signatures are not sufficient proof that the content is safe.
+## Server requirements
 
-## Server and provider security
-- Provider tokens remain server-side only; never embed them in the APK or commit them to Git.
-- Hosted providers may process prompts and metadata under their own terms. Do not claim that external providers cannot see prompts.
-- Request limits, quotas, output bounds, URL allowlists and file-signature checks are defense-in-depth, not a content-safety guarantee.
-- The production release gate remains closed pending privacy, provider-terms, security, deployment and adult-owner review.
+The backend Docker image installs Blender (background/Eevee renderer), ffmpeg (MP4 output), ffprobe (file validation) and DejaVu system fonts.
 
-## Known capability limits
-- Kimodo and Uthana create skeletal/rigged motion, not finished cinematic scenes or guaranteed professional animation.
-- Blender can import GLB/BVH/FBX, but retargeting and cleanup still need review.
-- Blockbench is an editor; automatic arbitrary-rig retargeting is not implemented.
-- Direct Source Filmmaker project export is not implemented.
+GET /v1/animation/models reports whether Blender and ffprobe are installed. POST /v1/animation/generate accepts model=firemotion, output_format=mp4 or project-zip, and a duration between 2 and 8 seconds.
+
+Rendering is limited to one concurrent Blender process, four render threads, a 10-minute process timeout, 48 MB result files and two requests per minute per app installation. Temporary scene files are removed after the response.
+
+## Safety design
+
+Every original user prompt is checked by the 45 deterministic FM01–FM45 filters and additional age-appropriate restrictions. The scene planner has a strict allowlist of neutral gestures and presets. It accepts no file uploads, arbitrary scripts, external assets, real-person photos, or arbitrary on-screen text. Unrecognized or blocked requests do not reach Blender.
+
+After rendering, ffprobe verifies that the output is a single H.264 video stream at 1280×720 and 24 fps, with a bounded duration and file size. The project ZIP is checked for its exact expected file list.
+
+This is constrained-output safety, not a general-purpose visual moderation model. Arbitrary image/video providers remain disabled; no claim is made that the 45 text rules alone can inspect arbitrary generated pixels or guarantee the safety of unknown third-party files. The universal text model's responses continue to pass through the shared output filter.
+
+## Privacy and release state
+
+FireMotion sends prompts only to the configured self-hosted FireMind backend; no inference provider receives them. The backend does not intentionally persist prompts or outputs, and temporary files are cleaned up after each request. The server operator must still review reverse-proxy, host and container logs, backups, access control, and retention.
+
+The production inference gate remains closed until the responsible adult project operator completes deployment, privacy and security review. Keep development mode bound to localhost only; never expose it publicly.
