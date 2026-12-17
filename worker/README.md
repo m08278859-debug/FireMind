@@ -38,16 +38,16 @@ The official Kimodo command automatically obtains its model files on the **worke
 
    `python worker/firemind_peer.py`
 
-The server enrollment token is a shared server-side secret, not a one-time code. The worker receives a separate unique token and saves it locally. Keep both tokens private. To replace a node's identity, run `python worker/firemind_peer.py --re-enroll`; then revoke the old node in the server's P2P administration API. The same enrollment token also authorizes the P2P admin routes, so it must be handled only by the responsible server operator.
+The worker enrollment secret is a shared server-side registration secret, not a one-time code. The worker receives a separate unique worker token and saves it locally. Keep all secrets private. To replace a node's identity, run `python worker/firemind_peer.py --re-enroll`; then revoke the old node in the server's P2P administration API. The same enrollment token also authorizes the P2P admin routes, so it must be handled only by the responsible server operator.
 
 ## Server-side worker administration
 
-The responsible server operator uses the private `FIREMIND_P2P_ENROLLMENT_TOKEN` to inspect and revoke nodes. Keep it on the server and in the operator's private environment; do not put it in the Android app or share it with ordinary users.
+The responsible server operator uses a separate private `FIREMIND_P2P_ADMIN_TOKEN` to inspect and revoke nodes. The worker enrollment secret must not grant administrative rights. Keep both secrets only on the server; give a trusted worker operator only the enrollment secret needed to register that worker.
 
 - List registered nodes: `GET /v1/p2p/admin/workers`
 - Revoke a node: `POST /v1/p2p/admin/workers/{worker_id}/revoke`
 
-Both endpoints require the enrollment/admin token as a Bearer token. Revoking a worker invalidates its worker token and returns its active job to the queue (or fails it after repeated attempts). A replaced worker should enroll again and receive a new identity.
+Both endpoints require the separate `FIREMIND_P2P_ADMIN_TOKEN` as a Bearer token. The `FIREMIND_P2P_ENROLLMENT_TOKEN` is not accepted by administrative endpoints. Revoking a worker invalidates its worker token and returns its active job to the queue (or fails it after repeated attempts). A replaced worker should enroll again and receive a new identity.
 
 ## Privacy and consent
 
