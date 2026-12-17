@@ -82,8 +82,8 @@ class P2PMeshTests(unittest.TestCase):
         self.assertIsNone(p2p_mesh.get_job(job_id, "different-owner"))
         result = p2p_mesh.get_job(job_id, "private-owner")
         self.assertEqual(result["status"], "completed")
-        self.assertEqual(result["result_sha256"], completed["sha256"])
-        self.assertEqual(base64.b64decode(result["result_b64"]), VALID_BVH)
+        self.assertEqual(result["sha256"], completed["sha256"])
+        self.assertEqual(base64.b64decode(result["content_base64"]), VALID_BVH)
 
     def test_invalid_result_format_is_rejected(self):
         worker = self.register()
