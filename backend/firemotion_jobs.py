@@ -21,6 +21,8 @@ MAX_ACTIVE_JOBS_PER_INSTALL = 2
 RESULT_RETENTION_SECONDS = 7 * 24 * 60 * 60
 _POLL_SECONDS = 2.0
 _worker_lock = threading.Lock()
+_init_lock = threading.Lock()
+_store_initialized = False
 _worker_thread: threading.Thread | None = None
 
 
@@ -41,43 +43,47 @@ def _db() -> sqlite3.Connection:
 
 
 def initialize_job_store() -> None:
-    with _db() as connection:
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS firemotion_jobs (
-                job_id TEXT PRIMARY KEY,
-                install_hash TEXT NOT NULL,
-                prompt TEXT NOT NULL,
-                duration_seconds REAL NOT NULL,
-                output_format TEXT NOT NULL,
-                status TEXT NOT NULL,
-                file_path TEXT,
-                file_name TEXT,
-                mime_type TEXT,
-                file_size INTEGER,
-                error_message TEXT,
-                reservation_id TEXT NOT NULL,
-                created_at REAL NOT NULL,
-                updated_at REAL NOT NULL,
-                deadline_at REAL NOT NULL,
-                started_at REAL,
-                completed_at REAL,
-                quota_settled INTEGER NOT NULL DEFAULT 0
+    global _store_initialized
+    with _init_lock:
+        if _store_initialized:
+            return
+        with _db() as connection:
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS firemotion_jobs (
+                    job_id TEXT PRIMARY KEY,
+                    install_hash TEXT NOT NULL,
+                    prompt TEXT NOT NULL,
+                    duration_seconds REAL NOT NULL,
+                    output_format TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    file_path TEXT,
+                    file_name TEXT,
+                    mime_type TEXT,
+                    file_size INTEGER,
+                    error_message TEXT,
+                    reservation_id TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    deadline_at REAL NOT NULL,
+                    started_at REAL,
+                    completed_at REAL,
+                    quota_settled INTEGER NOT NULL DEFAULT 0
+                )
+                """
             )
-            """
-        )
-        connection.execute(
-            "CREATE INDEX IF NOT EXISTS idx_firemotion_jobs_queue "
-            "ON firemotion_jobs(status, created_at)"
-        )
-        # Blender jobs cannot continue after a process crash. Re-queue them from
-        # the beginning while their original 30-hour deadline is still valid.
-        connection.execute(
-            "UPDATE firemotion_jobs SET status='queued', started_at=NULL, updated_at=? "
-            "WHERE status='running'",
-            (time.time(),),
-        )
-
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_firemotion_jobs_queue "
+                "ON firemotion_jobs(status, created_at)"
+            )
+            # Blender jobs cannot continue after a process crash. Re-queue them from
+            # the beginning while their original 30-hour deadline is still valid.
+            connection.execute(
+                "UPDATE firemotion_jobs SET status='queued', started_at=NULL, updated_at=? "
+                "WHERE status='running'",
+                (time.time(),),
+            )
+        _store_initialized = True
 
 def submit_job(
     install_hash: str,
@@ -218,7 +224,8 @@ def _run_worker(usage_db: str) -> None:
 
 def start_worker(usage_db: str) -> None:
     global _worker_thread
-    initialize_job_store()
+    if not _store_initialized:
+        initialize_job_store()
     with _worker_lock:
         if _worker_thread is not None and _worker_thread.is_alive():
             return
