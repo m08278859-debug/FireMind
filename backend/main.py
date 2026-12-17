@@ -9,7 +9,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from security_core import inspect_user_text
 from safety_pipeline import (
     inspect_chat_input, inspect_chat_output, inspect_generation_prompt,
     safety_status, visual_output_review_available,
