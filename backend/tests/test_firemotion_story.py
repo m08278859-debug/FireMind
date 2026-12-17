@@ -5,7 +5,7 @@ from firemotion_story import build_storyboard
 
 class FireMotionStoryTests(unittest.TestCase):
     def test_scenario_becomes_multiple_ordered_shots(self):
-        script = "Сцена 1 — город\nГерой идёт по улице.\n\nСцена 2 — космос\nГерой смотрит на планету."
+        script = """СЦЕНА 1 — Лес
 Герой: Рэйвен входит в лес.
 Реплика: Где же выход?
 
@@ -34,7 +34,11 @@ class FireMotionStoryTests(unittest.TestCase):
         self.assertEqual(board["shots"][2]["action"], "jump")
 
     def test_camera_and_story_variation_are_deterministic(self):
-        script = "Сцена 1 — город. Герой идёт по улице.\n\nСцена 2 — космос. Герой смотрит на планету."
+        script = """Сцена 1 — город
+Герой идёт по улице.
+
+Сцена 2 — космос
+Герой смотрит на планету."""
         first = build_storyboard(script, 12)
         second = build_storyboard(script, 12)
         self.assertEqual(first, second)
