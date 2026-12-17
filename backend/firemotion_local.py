@@ -876,7 +876,7 @@ def render_firemotion_to_path(
                 timeout=min(int(timeout_seconds), MAX_RENDER_WALL_SECONDS),
                 capture_output=True,
             )
-            diagnostics = ((rendered.stderr or "") + "\\n" + (rendered.stdout or ""))[-1800:]
+            diagnostics = ((rendered.stderr or "") + " | " + (rendered.stdout or ""))[-1800:]
             if rendered.returncode != 0:
                 raise FireMotionRenderError("Blender could not render the scene: " + diagnostics)
 
