@@ -93,23 +93,37 @@ The Android app has a separate Animation entry point. Its Blockbench editor bund
 Blockbench is distributed as a separate, unmodified GPL-3.0-or-later component. The APK includes its license and build notice; the corresponding upstream source is available at https://github.com/JannisX11/blockbench/tree/v5.2.4. This integration is an editor foundation, not an AI animation generator. Model-generation and motion-generation runtimes are separate future work and must be validated on the target Android device.
 
 
-## On-device Animation Studio image generation
+## Legacy local image-generation experiment
 
-The Animation Studio now includes a local text-to-image pipeline based on the MIT-licensed stable-diffusion.cpp C API. The Android workflow builds its native CPU runtime for arm64 and packages the native libraries in the APK. This image-generation feature does not send prompts or generated images to a server.
+The repository retains an experimental local text-to-image screen based on stable-diffusion.cpp and DreamShaper. That path downloads model weights to the phone and is not launched from the current Animation Studio hub. The main app's image/video generation buttons use the configured server provider instead. The local code is retained for development and must not be presented as the default no-download workflow.
 
-The first downloadable model is DreamShaper 8 LCM GGUF Q4_0 (1.63 GB) plus the small TAESD decoder (4.9 MB). The user starts the download over Wi-Fi; weights are stored in the app-specific files folder and are not bundled into the APK. Once downloaded, image generation runs locally and can be used without a network connection. Initial settings are 512×512 and six LCM steps. On a low-power phone, generation can be slow and available memory may limit operation.
+## Legacy local motion prototype
 
-This milestone creates still images for character concepts, backgrounds and texture references. It is not yet a video-animation, 2D-frame animation, automatic rigging, 3D-motion or full-film generator. Blockbench remains the integrated 3D editor.
+The repository also retains the earlier SprongMotion-14M Android prototype and its native runtime. It downloads a 33.3 MB model file and is no longer launched from the current Animation Studio hub. The current hub routes users to Cloud FireMotion instead.
 
+## Cloud FireMotion
 
-## Local FireMotion model
+The current Animation Studio hub opens a separate cloud module. Its model weights are not downloaded to Android.
 
-FireMotion is a separate selectable model inside Animation Studio, independent of Fire 1. It uses SprongMotion-14M v1.0 Q8_0 for text-to-human-skeleton motion generation. The app downloads its 33.3 MB GGUF file on request over Wi-Fi and checks the published SHA-256 before enabling generation. The model and C11 runtime are then used locally on ARM64; no server or P2P worker is involved.
+- Kimodo text-to-motion is hosted through Replicate and returns animated 3D skeletal motion as GLB or BVH.
+- Wan 2.2 uses the existing Hugging Face Inference Providers video route and returns MP4. MP4 is a rendered clip, not editable 3D keyframes.
+- Blender can import GLB/BVH for review and retargeting. The result still needs a suitable target rig and manual animation cleanup.
+- Blockbench remains bundled as an editor; compatible files must be imported manually. Arbitrary rig retargeting is not implemented.
+- Direct Source Filmmaker project export is not implemented.
 
-FireMotion generates 22-joint human motion at 20 FPS for clips of 0.5–10 seconds. It previews a skeleton on the phone and exports BVH at 20 FPS, or Bedrock animation JSON for import into the bundled Blockbench editor. When Blockbench is opened from FireMotion, FireMind creates a simple editable cube mannequin with 22 named bones when those bones are absent, then imports the clip into the animation timeline. This is a starter rig, not a finished production character; users can replace the cubes with a designed character whose rig uses matching bone names.
+The Kimodo deployment is an unofficial community deployment of NVIDIA Kimodo, not an official NVIDIA-operated service. It generates skeletal motion, not finished characters, facial acting, or complete scenes. It cannot guarantee professional quality on every prompt. Production polish still requires a character rig, retargeting, contact correction, timing, arcs, staging, and animator review.
 
-FireMotion is not an image-to-video model or a full 2D/3D film generator. It does not create characters, materials, facial expressions, fingers, sound or a complete scene. Model generation results can be imperfect. The model is third-party pretrained software, not a newly trained FireMind foundation model. See MODEL_CREDITS.md for the model/runtime provenance and licenses.
+Server-only configuration:
+- `REPLICATE_API_TOKEN` enables Kimodo.
+- `HF_TOKEN` enables the existing Wan video route.
+- Provider requests may consume credits. Only the responsible adult project operator should manage provider accounts, credits, and server secrets. Tokens must never be embedded in the APK or committed to Git.
+
+FireMotion API routes:
+- `GET /v1/animation/models`
+- `POST /v1/animation/generate`
+
+The API enforces installation quotas, request rate limits, output size checks, provider download URL restrictions, and local prompt screening. The gateway returns generated bytes without persisting them itself; the external provider may process requests under its own terms. The production inference gate remains closed pending privacy, security, provider-terms, and deployment review. See `FIREMOTION_CLOUD.md` and `MODEL_CREDITS.md`.
 
 ## Android support
 
-The native image runtime uses POSIX spawn support from Android API 28; the Android app now requires Android 9 (API 28) or later. Model downloads require Wi-Fi; after model download the FireMotion model itself works offline.
+The native experimental runtimes use POSIX spawn support from Android API 28; the Android app requires Android 9 (API 28) or later. Cloud FireMotion requires an HTTPS FireMind API endpoint and network access. No motion model weights are downloaded to the phone in the current Animation Studio flow.
