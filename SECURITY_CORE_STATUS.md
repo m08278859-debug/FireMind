@@ -43,3 +43,20 @@
 - Независимая оценка безопасности — не проведена.
 
 Production mode намеренно возвращает HTTP 503, пока взрослый владелец проекта и специалисты не завершат проверку release gate. Не менять этот флаг на true ради обхода проверок.
+
+
+## Shared pipeline for all model families
+
+The separate backend/safety_pipeline.py applies the original FM01–FM45 rules to:
+- incoming prompts to the universal text model;
+- generated text before it is returned;
+- prompts for both animation models (Kimodo and Uthana);
+- image and video generation prompts.
+
+Additional age-appropriate rules cover explicit sexual content, sexual exploitation, graphic violence, self-harm instructions/depictions, dangerous challenges, deepfakes/identity impersonation, weapon/explosive generation, substance promotion, and extremist recruitment/propaganda. The pipeline removes zero-width formatting characters before supplemental matching to reduce trivial keyword-splitting bypasses.
+
+### Generated media is intentionally disabled
+
+The 45 text rules cannot inspect image pixels, video frames, 3D textures, or embedded media. A validated visual moderation model is not yet integrated. Therefore image, video, and 3D animation adapters and API routes fail closed and do not return generated files, even in development mode. They must remain disabled until visual moderation is integrated, tested for false negatives, and independently reviewed.
+
+The 45 rules remain deterministic heuristics, not 45 ML models and not a guarantee of absolute safety. The six external safety-model slots remain disabled; no prompts are sent to those providers.
