@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from firemotion_local import renderer_status
+from firemotion_local import renderer_status, RENDER_SECONDS_MIN, RENDER_SECONDS_MAX
 
 
 class FireMotionRouteUnavailable(RuntimeError):
@@ -37,6 +37,6 @@ def resolve_firemotion_engine(output_format: str, duration_seconds: float = 4.0)
         raise FireMotionRouteUnavailable(
             "Install Blender and ffprobe on the FireMind server to enable free local rendering"
         )
-    if not 2.0 <= float(duration_seconds) <= 8.0:
-        raise ValueError("FireMotion duration must be between 2 and 8 seconds")
+    if not RENDER_SECONDS_MIN <= float(duration_seconds) <= RENDER_SECONDS_MAX:
+        raise ValueError("FireMotion duration must be between 2 seconds and 1 hour")
     return "blender-local"
