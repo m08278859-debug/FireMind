@@ -113,6 +113,9 @@ Nova: Я активирую панель.""",
         self.assertIn("primary_is_listening", _BLENDER_SCRIPT)
         self.assertIn("companion_head.rotation_euler", _BLENDER_SCRIPT)
         self.assertIn("focus_x = -0.86 if speaker_index % 2 == 0 else 0.86", _BLENDER_SCRIPT)
+        self.assertIn("needs_interaction_frame", _BLENDER_SCRIPT)
+        self.assertIn("focus_x = (speaker_x + 2.55) * 0.5", _BLENDER_SCRIPT)
+        self.assertIn("lens = min(lens, 50.0)", _BLENDER_SCRIPT)
         self.assertIn("Dialogue framing follows the active speaker", _BLENDER_SCRIPT)
 
     def test_unknown_content_falls_back_to_restricted_safe_templates(self):
