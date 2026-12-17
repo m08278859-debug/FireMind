@@ -108,7 +108,7 @@ def _extract_caption(block: str) -> str:
 
 def _split_blocks(script: str) -> list[str]:
     """Turn screenplay lines into beats while carrying the current scene heading."""
-    lines = script.replace("\\r\\n", "\\n").replace("\\r", "\\n").split("\\n")
+    lines = script.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     scene_heading = ""
     blocks: list[str] = []
     for raw_line in lines:
@@ -118,12 +118,12 @@ def _split_blocks(script: str) -> list[str]:
         if _SCENE_HEADING.match(line):
             scene_heading = line
             continue
-        sentences = re.split(r"(?<=[.!?…])\\s+(?=[A-ZА-ЯЁ0-9«\"—])", line)
+        sentences = re.split(r"(?<=[.!?…])\s+(?=[A-ZА-ЯЁ0-9«\"—])", line)
         for sentence in sentences:
             beat = sentence.strip()
             if not beat:
                 continue
-            blocks.append(f"{scene_heading}\\n{beat}" if scene_heading else beat)
+            blocks.append(f"{scene_heading}\n{beat}" if scene_heading else beat)
     return blocks or [script.strip()]
 
 
@@ -165,6 +165,8 @@ def _camera_for_shot(
         return "close"
     if speaker:
         return "over_shoulder" if (seed + index) % 2 else "close"
+    if action == "present":
+        return "close"
     if environment == "space":
         return "crane"
     if environment == "cave":
