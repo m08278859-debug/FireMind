@@ -1,28 +1,78 @@
-# FireMind P2P — архитектура и ограничения
+# FireMind P2P — FireMotion compute mesh v1
 
-> **СТАТУС: НЕ РЕАЛИЗОВАНО И НЕ ВКЛЮЧЕНО.** Текущий gateway не обнаруживает внешние узлы и не распределяет запросы.
+> **STATUS: P2P worker queue and a voluntary Kimodo worker agent are implemented in code. The mesh is disabled by default and has not been live-tested with a remote worker yet.**
 
-## Почему P2P нельзя просто включить
+## What v1 does
 
-Участник P2P, который запускает нейросеть, должен получить входные данные. Обычная модель обрабатывает запрос в открытом для вычисления виде. Оператор такого узла потенциально может увидеть запрос в памяти процесса. TLS защищает данные на маршруте, а не от владельца вычислительного узла.
+FireMotion uses a peer-compute pool. The Android app creates an animation job; a trusted volunteer worker pulls it and runs the model on its own computer. Model weights stay on the worker computer, not on the requesting phone.
 
-Для требований FireMind о приватности нельзя передавать текст случайным компьютерам. Нужно доверие к оператору каждого узла, договор, проверенное расположение, краткоживущая аутентификация, изоляция заданий, аудит и проверенные правила очистки. TEE и зашифрованные вычисления пока не реализованы.
+The first supported capability is:
 
-## Правовой запрет на случайные узлы до аудита
+- Model: official NVIDIA Kimodo-SOMA-RP-v1.2.
+- Task: text-to-human motion.
+- Output: BVH skeleton animation.
+- Worker runtime: the official `kimodo_gen` command.
+- Worker agent: `worker/firemind_peer.py`.
 
-Для данных граждан РФ нужно проверить локализацию по части 5 статьи 18 152-ФЗ и отдельно порядок трансграничной передачи по статье 12. Для пользователей в ЕЭЗ — GDPR и договоры с обработчиками. Поэтому зарубежные или неизвестные узлы не должны получать реальные пользовательские запросы до юридической и технической проверки.
+The official Kimodo implementation provides a CLI; its output can include BVH using `--bvh` and `--bvh_standard_tpose`. The current model documentation recommends a GPU with about 17 GB VRAM for full GPU generation. It notes that `TEXT_ENCODER_DEVICE=cpu` reduces text-encoder VRAM use; it does not make the entire model lightweight. See the [official Kimodo repository](https://github.com/nv-tlabs/kimodo) and [CLI guide](https://research.nvidia.com/labs/sil/projects/kimodo/docs/user_guide/cli.html).
 
-## Следующий технический этап
+## Architecture: brokered peer compute
 
-1. Тестовый узел, которым управляет взрослый владелец сервиса.
-2. Проверяемая сборка и mutual TLS для координатора и worker.
-3. Одноразовые задания с минимальным контекстом.
-4. Отдельная изоляция каждой задачи и запрет хранения сообщений.
-5. Проверенные логи без prompt/response.
-6. Тесты очистки после успеха и ошибки.
-7. Отзыв узла и ключей при компрометации.
-8. Юридическое согласование географии узлов, получателей и договоров.
+The v1 network has a coordinator because peers are often behind NAT and cannot reliably accept inbound connections.
 
-До закрытия пунктов открытая P2P-сеть и передача пользовательских чатов сторонним узлам выключены.
+1. An Android client submits a text prompt and receives a job ID.
+2. The gateway checks the installation quota and the availability of a compatible volunteer peer.
+3. A peer agent connects outbound over HTTPS and polls for tasks.
+4. The coordinator leases one task to one compatible peer.
+5. The peer runs the official Kimodo CLI locally and generates a BVH file.
+6. The peer uploads the BVH to the coordinator.
+7. The coordinator checks the BVH signature, size, job ownership and worker lease, then makes the result available only to the requesting installation.
+8. The Android client verifies the SHA-256 hash and offers the BVH file for saving.
 
-P2P не создаёт бесплатные вычислительные ресурсы, не гарантирует анонимность и не объединяет автоматически несколько слабых телефонов в один мощный компьютер.
+The coordinator stores the task/result temporarily in its SQLite P2P database. Completed and failed jobs are eligible for cleanup after 24 hours; unfinished jobs expire after 30 minutes. A worker lease lasts 120 seconds and is renewed by heartbeats while generation is running.
+
+## What is and is not P2P
+
+**P2P compute is used:** the inference itself runs on another participant's own device, not on a paid FireMind generation API.
+
+**This is not yet a fully decentralized transport:** the coordinator currently relays prompt payloads and result files. Direct worker-to-worker/WebRTC data channels, libp2p DHT discovery, relay fallback, NAT hole punching, and Android phone-as-worker mode are not implemented. The API reports this explicitly as `brokered_peer_compute_v1`.
+
+## Opt-in and security
+
+- `FIREMIND_P2P_ENABLED=0` is the default.
+- Server-only `FIREMIND_P2P_ENROLLMENT_TOKEN` gates worker enrollment.
+- Server-only `FIREMIND_P2P_TOKEN_PEPPER` hashes unique worker tokens.
+- Each worker receives a random token once; the worker agent saves it locally with restrictive file permissions where supported.
+- Worker capabilities are allowlisted. v1 only accepts `kimodo-soma-rp-v1.2-bvh`.
+- Workers execute a fixed argument list with `shell=False`; no remote shell commands or arbitrary scripts are accepted.
+- Tasks and results have size limits, leases, ownership checks, file-format checks and per-installation quotas.
+- The worker is started manually by the device owner. This script does not install a background service, autorun, or use devices without consent.
+- The production inference gate remains closed until the responsible adult project operator completes security, privacy, provider/peer location, and deployment review.
+
+## Privacy boundary
+
+A worker must process a prompt in memory to generate motion. The worker operator can technically see the prompt during inference. The coordinator also receives the prompt and result file. HTTPS protects network transport, but it does not hide content from the coordinator or the worker operator. There is no end-to-end encryption from the requesting phone directly to the worker in v1.
+
+Only connect nodes whose operators and processing locations are trusted and disclosed. Do not send personal, identifying, confidential, or private prompts to unknown peers. Adding arbitrary volunteer nodes before trust, data-protection, retention, and location review would be unsafe.
+
+## Supported tools
+
+- **Blender:** can import BVH when its BVH importer is enabled. The BVH animation must be retargeted to the intended character rig; no automatic arbitrary-rig retargeting is included.
+- **Blockbench:** remains bundled as a 3D model editor. Native BVH animation import is not implemented.
+- **Source Filmmaker:** direct SMD/DMX export and project integration are not implemented.
+- **Video generation, Uthana, 2D frame animation and full-scene synthesis:** not provided by this P2P worker v1.
+
+## Setup
+
+See [worker/README.md](worker/README.md) for installing the official Kimodo environment on a volunteer worker and starting the agent. The model weights are fetched to that worker machine by the official Kimodo installation/runtime; they are not downloaded to the Android app.
+
+For server-side configuration, copy the P2P variables from `.env.example` into the server's private `.env`. Use distinct random secrets and never commit them. Keep `FIREMIND_P2P_ENABLED=0` until the server, worker owner, data flow, and safeguards have been reviewed.
+
+## Remaining work
+
+- Live integration test with at least one trusted NVIDIA-GPU worker.
+- Direct libp2p/WebRTC data plane and peer discovery.
+- Worker revocation/admin UI and operational monitoring.
+- Mobile worker mode (opt-in only; battery, thermal, charging and data-use controls).
+- Blender armature retargeting automation and optional FBX/SMD/DMX exporters.
+- Additional local model adapters for 2D animation and video. No provider is silently used when there is no peer.
