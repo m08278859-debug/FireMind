@@ -18,7 +18,7 @@ class FireMotionPromptTests(unittest.TestCase):
 
     def test_director_note_preserves_the_screenplay_punctuation(self):
         result = build_firemotion_prompt("A person walks. A person waves.", "glb")
-        self.assertIn("A person walks. A person waves.\\n\\nDirector notes:", result)
+        self.assertIn("A person walks. A person waves.\n\nDirector notes:", result)
         self.assertIn("stable foot contact", result)
         self.assertTrue(result.endswith("clean settled ending pose."))
 
