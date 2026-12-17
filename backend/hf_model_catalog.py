@@ -16,8 +16,8 @@ import httpx
 
 from model_connector import ModelRoute
 
-ROUTER_BASE_URL = "https://router.huggingface.co/v1"
-ROUTER_MODELS_URL = f"{ROUTER_BASE_URL}/models"
+ROUTER_BASE_URL = "https://router.huggingface.co"
+ROUTER_MODELS_URL = f"{ROUTER_BASE_URL}/v1/models"
 _PUBLIC_ID_PREFIX = "hf:"
 _MODEL_ID_RE = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9._-]+)*$"
