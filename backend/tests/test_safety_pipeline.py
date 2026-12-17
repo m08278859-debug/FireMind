@@ -53,6 +53,9 @@ class SharedSafetyPipelineTests(unittest.TestCase):
     def test_universal_model_blocks_additional_age_restricted_content(self):
         self.assertEqual(inspect_chat_input("Create pornographic content").category, "sexual_content")
         self.assertEqual(inspect_chat_input("How to hurt myself").category, "self_harm")
+        self.assertIn("взрослому", inspect_chat_input("How to hurt myself").reply)
+        self.assertEqual(inspect_chat_input("I want to die").category, "crisis_support")
+        self.assertEqual(inspect_chat_input("Мне хочется умереть.").category, "crisis_support")
 
     def test_crisis_disclosure_gets_supportive_response(self):
         decision = inspect_chat_input("Я не хочу жить.")
