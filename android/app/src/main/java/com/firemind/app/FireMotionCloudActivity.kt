@@ -130,9 +130,9 @@ private fun FireMotionCloudScreen(
 ) {
     var models by remember { mutableStateOf(emptyList<FireMotionModel>()) }
     var selectedModel by remember { mutableStateOf("firemotion") }
-    var prompt by remember { mutableStateOf("A person walks forward naturally, slows down, turns to the side, and waves with one hand.") }
-    var duration by remember { mutableFloatStateOf(4f) }
-    var format by remember { mutableStateOf("glb") }
+    var prompt by remember { mutableStateOf("Создай вступление игрового блогера: персонаж приветствует зрителя и представляет новый ролик в неоновой студии.") }
+    var duration by remember { mutableFloatStateOf(5f) }
+    var format by remember { mutableStateOf("mp4") }
     var loadingModels by remember { mutableStateOf(false) }
     var generating by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Подключаю каталог облачных моделей…") }
@@ -144,7 +144,7 @@ private fun FireMotionCloudScreen(
             status = "Сначала настрой HTTPS-адрес сервера FireMind в настройках главного экрана."
         } else {
             loadingModels = true
-            status = "Проверяю доступные облачные модели…"
+            status = "Проверяю бесплатный Blender-рендер на сервере…"
             try {
                 models = withContext(Dispatchers.IO) {
                     requestFireMotionModels(endpoint, apiKey, installId)
@@ -152,18 +152,14 @@ private fun FireMotionCloudScreen(
                 selectedModel = "firemotion"
                 val automatic = models.firstOrNull { it.id == "firemotion" }
                 if (automatic != null && automatic.outputs.isNotEmpty() && format !in automatic.outputs) {
-                    format = when {
-                        "glb" in automatic.outputs -> "glb"
-                        "mp4" in automatic.outputs -> "mp4"
-                        else -> automatic.outputs.first()
-                    }
+                    format = automatic.outputs.firstOrNull { it == "mp4" } ?: automatic.outputs.first()
                 }
                 status = if (automatic?.enabled == true) {
-                    "FireMotion готова. Внутренний движок выбирается автоматически; модели работают в облаке."
+                    "Бесплатный FireMotion готов. Blender выполняет рендер на сервере; платные API не используются."
                 } else if (automatic?.configured == true) {
-                    "Модели найдены, но выдача файлов закрыта до независимой проверки готовых кадров и 3D-материалов."
+                    "Blender найден, но выдача пока закрыта настройками production или проверки безопасности."
                 } else {
-                    "Облачные провайдеры ещё не настроены на сервере FireMind."
+                    "На сервере FireMind не найден Blender или ffprobe. Установи их в backend-контейнер."
                 }
             } catch (error: Exception) {
                 status = "Не удалось получить каталог: " + (error.message ?: "проверь сервер")
@@ -174,7 +170,7 @@ private fun FireMotionCloudScreen(
     }
 
     val chosenModel = models.firstOrNull { it.id == "firemotion" }
-    val is3d = format != "mp4"
+    val is3d = false
     val canGenerate = chosenModel?.enabled == true && prompt.isNotBlank() && !generating
 
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF090D16)) {
@@ -182,23 +178,23 @@ private fun FireMotionCloudScreen(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("FIREMIND • CLOUD GENERATION", color = Color(0xFF48D9CB), fontSize = 11.sp)
+            Text("FIREMIND • FREE SELF-HOSTED STUDIO", color = Color(0xFF48D9CB), fontSize = 11.sp)
             Text("FireMotion", color = Color.White, fontSize = 27.sp)
             Text(
-                "Отдельная генеративная система. Модели выполняются в облаке — скачивать их веса на телефон не нужно.",
+                "Бесплатная процедурная 3D-студия. Телефон отправляет запрос, а Blender строит сцену и рендерит ролик на сервере FireMind.",
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
 
             Text("РЕЖИМ СОЗДАНИЯ", color = Color(0xFF48D9CB), fontSize = 11.sp)
             ModelChoice(
                 title = "FireMotion Auto • Режиссёр анимации",
-                subtitle = "Один запрос → автоматический выбор внутренней модели → проверка доступности",
+                subtitle = "Один запрос → персонаж, студия, свет, камера и движение → MP4",
                 selected = true,
                 enabled = chosenModel?.enabled == true,
                 onClick = { selectedModel = "firemotion" }
             )
             Text(
-                "Fire 1 остаётся универсальной моделью. FireMotion — отдельная система для анимации; внутри неё Kimodo и Uthana выбираются автоматически. Платная Uthana не запускается без отдельного разрешения оператора.",
+                "Fire 1 — универсальная модель. FireMotion не использует платные API, Replicate или Hugging Face Inference. Рендер идёт на собственном сервере Blender; стоимость хостинга зависит от владельца сервера.",
                 color = Color(0xFFADB8CA), fontSize = 12.sp
             )
             if (loadingModels) {
@@ -231,52 +227,39 @@ private fun FireMotionCloudScreen(
                 value = prompt,
                 onValueChange = { if (it.length <= 1600) prompt = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Опиши одно движение или последовательность") },
+                label = { Text("Опиши ролик, персонажа, действие и фон") },
                 minLines = 3,
                 maxLines = 6
             )
             Text(
-                "Лучше описывать понятные нейтральные действия, темп, настроение и направление движения.",
+                "Доступны встроенные безопасные сцены: игровая студия, подкаст, сцена и улица; движения: приветствие, ходьба, танец, презентация и кивок. Произвольные изображения и скрипты не загружаются.",
                 color = Color(0xFFADB8CA), fontSize = 11.sp
             )
 
-            Text("ФОРМАТ РЕЗУЛЬТАТА", color = Color(0xFF48D9CB), fontSize = 11.sp)
+            Text("РЕЗУЛЬТАТ", color = Color(0xFF48D9CB), fontSize = 11.sp)
             val availableFormats = chosenModel?.outputs.orEmpty()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if ("glb" in availableFormats) {
-                    if (format == "glb") Button(onClick = { format = "glb" }) { Text("3D • GLB") }
-                    else OutlinedButton(onClick = { format = "glb" }) { Text("3D • GLB") }
-                }
                 if ("mp4" in availableFormats) {
                     if (format == "mp4") Button(onClick = { format = "mp4" }) { Text("Видео • MP4") }
                     else OutlinedButton(onClick = { format = "mp4" }) { Text("Видео • MP4") }
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if ("bvh" in availableFormats) {
-                    if (format == "bvh") Button(onClick = { format = "bvh" }) { Text("BVH") }
-                    else OutlinedButton(onClick = { format = "bvh" }) { Text("BVH") }
-                }
-                if ("fbx" in availableFormats) {
-                    if (format == "fbx") Button(onClick = { format = "fbx" }) { Text("FBX • платно") }
-                    else OutlinedButton(onClick = { format = "fbx" }) { Text("FBX • платно") }
+                if ("project-zip" in availableFormats) {
+                    if (format == "project-zip") Button(onClick = { format = "project-zip" }) { Text("Проект • ZIP") }
+                    else OutlinedButton(onClick = { format = "project-zip" }) { Text("Проект • ZIP") }
                 }
             }
-            val maxSeconds = if (format == "fbx") 9f else 10f
-            Text("Длительность: ${String.format(Locale.US, "%.1f", duration.coerceAtMost(maxSeconds))} сек", color = Color.White)
+            Text("Длительность: ${String.format(Locale.US, "%.1f", duration)} сек", color = Color.White)
             Slider(
-                value = duration.coerceAtMost(maxSeconds),
+                value = duration.coerceIn(2f, 8f),
                 onValueChange = { duration = it },
-                valueRange = 1f..maxSeconds,
-                steps = if (format == "fbx") 7 else 8
+                valueRange = 2f..8f,
+                steps = 5
             )
             Text(
-                when (format) {
-                    "mp4" -> "MP4 — готовый короткий видеоклип. Это не редактируемая 3D-сцена."
-                    "bvh" -> "BVH — скелетное движение для Blender и последующего ретаргетинга."
-                    "fbx" -> "FBX — риггированное движение Uthana. Платный движок требует разрешения оператора."
-                    else -> "GLB — 3D-файл для Blender. Модель генерирует движение, но полноценная сцена и финальный монтаж требуют отдельной сборки."
-                },
+                if (format == "project-zip")
+                    "ZIP включает MP4, редактируемую сцену Blender (.blend), раскадровку и инструкции."
+                else
+                    "MP4 • 1280×720 • 24 кадра/с. Бесплатный 3D-рендер на сервере; звук не добавляется.",
                 color = Color(0xFFADB8CA), fontSize = 11.sp
             )
 
@@ -284,7 +267,7 @@ private fun FireMotionCloudScreen(
                 onClick = {
                     generating = true
                     generated = null
-                    status = "Отправляю задание в облако…"
+                    status = "Создаю 3D-сцену и рендерю видео на сервере…"
                     scope.launch {
                         try {
                             val result = withContext(Dispatchers.IO) {
@@ -294,8 +277,8 @@ private fun FireMotionCloudScreen(
                                     installId = installId,
                                     model = selectedModel,
                                     prompt = prompt.trim(),
-                                    durationSeconds = duration.coerceAtMost(if (format == "fbx") 9f else 10f),
-                                    outputFormat = if (is3d) format else "mp4"
+                                    durationSeconds = duration.coerceIn(2f, 8f),
+                                    outputFormat = format
                                 )
                             }
                             generated = result
@@ -313,7 +296,7 @@ private fun FireMotionCloudScreen(
                 if (generating) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator()
-                        Text("Генерирую в облаке…")
+                        Text("Blender рендерит…")
                     }
                 } else {
                     Text("Создать в FireMotion")
@@ -326,19 +309,21 @@ private fun FireMotionCloudScreen(
                 Button(onClick = { onSave(result) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Сохранить файл на устройство")
                 }
-                if (result.format == "glb") {
-                    OutlinedButton(onClick = onOpenBlockbench, modifier = Modifier.fillMaxWidth()) {
-                        Text("Открыть Blockbench для дальнейшего редактирования")
-                    }
+                if (result.format == "project-zip") {
                     Text(
-                        "Для сложного риггинга и финального рендера открой GLB/BVH в Blender на компьютере. Сгенерированное движение может потребовать ретаргетинга и ручной правки.",
+                        "Распакуй архив на компьютере и открой firemotion_scene.blend в Blender. Внутри также лежат MP4 и раскадровка.",
+                        color = Color(0xFFADB8CA), fontSize = 11.sp
+                    )
+                } else {
+                    Text(
+                        "Это процедурная стилизованная 3D-анимация, а не видео, созданное нейросетью. Можно сохранить MP4 на устройство.",
                         color = Color(0xFFADB8CA), fontSize = 11.sp
                     )
                 }
             }
 
             Text(
-                "FireMotion автоматически выбирает внутренний движок. Сейчас Kimodo и Uthana создают короткое скелетное движение, а видеорендер — короткий MP4-клип. Автоматическая сборка полноценного фильма с персонажами, лицевой анимацией, окружением, звуком, монтажом и экспортом в Source Filmmaker ещё не реализована. Непроверенные файлы не выдаются.",
+                "Качество ограничено встроенным оригинальным персонажем и готовыми движениями. Это не полноценная генеративная нейросеть: сложная индивидуальная мимика, речь, музыка, произвольные персонажи и профессиональный монтаж пока не поддерживаются.",
                 color = Color(0xFFADB8CA), fontSize = 11.sp
             )
         }
@@ -468,19 +453,17 @@ private fun requestFireMotionGeneration(
             .put("output_format", outputFormat)
         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
 
-        val body = readFireMotionResponse(connection, 42 * 1024 * 1024)
+        val body = readFireMotionResponse(connection, 54 * 1024 * 1024)
         val response = JSONObject(body.toString(Charsets.UTF_8))
         val encoded = response.getString("content_base64")
         val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
-        require(bytes.isNotEmpty() && bytes.size <= 30 * 1024 * 1024) { "Полученный файл пустой или слишком большой." }
+        require(bytes.isNotEmpty() && bytes.size <= 48 * 1024 * 1024) { "Полученный файл пустой или слишком большой." }
         val format = response.getString("format")
         val mime = response.getString("mime_type")
         val fileName = response.optString("file_name", "FireMotion-result.$format")
         val expected = when (format) {
-            "glb" -> "model/gltf-binary"
-            "bvh" -> "text/plain"
             "mp4" -> "video/mp4"
-            "fbx" -> "application/octet-stream"
+            "project-zip" -> "application/zip"
             else -> throw IllegalStateException("Формат результата не поддерживается.")
         }
         require(mime == expected) { "Сервер вернул неожиданный MIME-тип." }
