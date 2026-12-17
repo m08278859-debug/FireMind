@@ -35,4 +35,4 @@ jobs:
           FIREMIND_RUN_BLENDER_INTEGRATION: "1"
         run: |
           python -m unittest discover -s tests -v
-          python -m unittest test_model_connector test_media_generation -v
+          python -m unittest test_model_connector test_media_generation test_gateway -v
