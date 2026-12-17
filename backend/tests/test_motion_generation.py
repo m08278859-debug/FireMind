@@ -14,7 +14,9 @@ from motion_generation import (
 class MotionGenerationTests(unittest.TestCase):
     def test_provider_is_disabled_without_server_token(self):
         with patch.dict(os.environ, {"REPLICATE_API_TOKEN": ""}, clear=False):
-            self.assertFalse(motion_configuration_status()["configured"])
+            status = motion_configuration_status()
+            self.assertFalse(status["kimodo"]["configured"])
+            self.assertFalse(status["uthana"]["configured"])
 
     def test_provider_is_configured_with_server_token(self):
         with patch.dict(os.environ, {"REPLICATE_API_TOKEN": "server-only-test-token"}, clear=False):
@@ -22,6 +24,22 @@ class MotionGenerationTests(unittest.TestCase):
             self.assertTrue(status["kimodo"]["configured"])
             self.assertEqual(status["kimodo"]["version"], DEFAULT_KIMODO_VERSION)
             self.assertFalse(status["uthana"]["configured"])
+
+    def test_uthana_is_disabled_by_default_even_with_provider_token(self):
+        with patch.dict(
+            os.environ,
+            {"REPLICATE_API_TOKEN": "server-only-test-token", "FIREMOTION_UTHANA_ENABLED": "0"},
+            clear=False,
+        ):
+            self.assertFalse(motion_configuration_status()["uthana"]["configured"])
+
+    def test_uthana_requires_explicit_server_operator_enablement(self):
+        with patch.dict(
+            os.environ,
+            {"REPLICATE_API_TOKEN": "server-only-test-token", "FIREMOTION_UTHANA_ENABLED": "1"},
+            clear=False,
+        ):
+            self.assertTrue(motion_configuration_status()["uthana"]["configured"])
 
     def test_neutral_motion_prompt_is_allowed(self):
         self.assertIsNone(blocked_motion_prompt_reason("A person walks slowly and waves hello."))
