@@ -29,7 +29,7 @@ The v1 network has a coordinator because peers are often behind NAT and cannot r
 7. The coordinator checks the BVH signature, size, job ownership and worker lease, then makes the result available only to the requesting installation.
 8. The Android client verifies the SHA-256 hash and offers the BVH file for saving.
 
-The coordinator stores the task/result temporarily in its SQLite P2P database. Completed and failed jobs are eligible for cleanup after 24 hours; unfinished jobs expire after 30 minutes. A worker lease lasts 120 seconds and is renewed by heartbeats while generation is running.
+The coordinator stores prompt payloads and result files (Base64) temporarily in its SQLite P2P database. Completed and failed jobs are eligible for cleanup after 24 hours; unfinished jobs expire after 30 minutes. A worker lease lasts 120 seconds and is renewed by heartbeats while generation is running. Terminal jobs are reconciled against per-installation quota reservations when the client or another authenticated endpoint reconnects.
 
 ## What is and is not P2P
 
@@ -54,7 +54,9 @@ The coordinator stores the task/result temporarily in its SQLite P2P database. C
 
 A worker must process a prompt in memory to generate motion. The worker operator can technically see the prompt during inference. The coordinator also receives the prompt and result file. HTTPS protects network transport, but it does not hide content from the coordinator or the worker operator. There is no end-to-end encryption from the requesting phone directly to the worker in v1.
 
-Only connect nodes whose operators and processing locations are trusted and disclosed. Do not send personal, identifying, confidential, or private prompts to unknown peers. Adding arbitrary volunteer nodes before trust, data-protection, retention, and location review would be unsafe.
+Only connect nodes whose operators and processing locations are trusted and disclosed. Do not send personal, identifying, confidential, or private prompts to unknown peers. The coordinator stores job payloads and result bytes in the P2P SQLite volume; FireMind does not add application-level encryption at rest, so the server operator must protect the volume and backups. Adding arbitrary volunteer nodes before trust, data-protection, retention, and location review would be unsafe.
+
+The gateway checks the BVH structure, file size, job/worker ownership, and computes a SHA-256 hash for transfer integrity. This does **not** prove that an untrusted worker actually ran Kimodo or that the motion is high quality. Use only trusted peers and review the resulting animation before relying on it.
 
 ## Supported tools
 
