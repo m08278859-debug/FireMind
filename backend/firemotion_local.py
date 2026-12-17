@@ -848,7 +848,7 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
     head.rotation_euler = (0.025 * math.sin(phase * 1.3), 0, 0.025 * math.sin(phase * 0.7))
 
     wave_envelope = max(0.0, min(1.0, segment_time / 0.25, (segment_duration - segment_time) / 0.25))
-    walk = (0.52 if action == "run" else 0.28) * math.sin(phase * 2.0)
+    walk = (0.52 if action == "run" else 0.09 if action == "sneak" else 0.28) * math.sin(phase * 2.0)
     arm_l.rotation_euler = (0.04 * math.sin(phase), 0, 0.02)
     arm_r.rotation_euler = (0.04 * math.sin(phase), 0, 0.02)
     fore_l.rotation_euler = (0, 0, 0.0)
