@@ -165,8 +165,10 @@ def build_scene_plan(prompt: str, duration_seconds: float) -> dict[str, Any]:
         "story_seed": storyboard["seed"],
         "shot_count": storyboard["shot_count"],
         "shots": storyboard["shots"],
+        "cast": storyboard["cast"],
         "unique_environments": storyboard["unique_environments"],
         "unique_actions": storyboard["unique_actions"],
+        "unique_props": storyboard["unique_props"],
         "audio": False,
     }
 
@@ -178,6 +180,8 @@ args = sys.argv[sys.argv.index("--") + 1:]
 config_path, output_path, blend_path = args[:3]
 with open(config_path, "r", encoding="utf-8") as handle:
     cfg = json.load(handle)
+
+FPS = int(cfg.get("fps", 24))
 
 # Deterministic clean scene: only Blender primitives and built-in text are used.
 bpy.ops.object.select_all(action="SELECT")
@@ -662,7 +666,10 @@ for shot in shots:
     camera_location, lens = camera_presets.get(shot.get("camera", "medium"), camera_presets["medium"])
     speaker_index = int(shot.get("speaker_index", 0))
     has_cast = len(cfg.get("cast") or []) >= 2
-    focus_x = (-0.86 if speaker_index % 2 == 0 else 0.86) if has_cast and shot.get("camera") not in {"wide", "crane", "overhead"} else 0.0
+    if shot.get("props") and shot.get("camera") not in {"wide", "crane", "overhead"}:
+        focus_x = 0.72
+    else:
+        focus_x = (-0.86 if speaker_index % 2 == 0 else 0.86) if has_cast and shot.get("camera") not in {"wide", "crane", "overhead"} else 0.0
     camera_location = (camera_location[0] + focus_x, camera_location[1], camera_location[2])
     bpy.ops.object.camera_add(location=camera_location)
     shot_camera = bpy.context.object
@@ -947,6 +954,9 @@ for animation in bpy.data.actions:
         for point in fcurve.keyframe_points:
             point.interpolation = "CONSTANT" if fcurve.data_path == "hide_render" else "BEZIER"
 
+if companion_rig is not None and rig.animation_data and rig.animation_data.action:
+    companion_rig.animation_data_create()
+    companion_rig.animation_data.action = rig.animation_data.action
 scene.frame_set(1)
 bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 bpy.ops.render.render(animation=True)
