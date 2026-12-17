@@ -64,13 +64,27 @@ class FireMotionLocalTests(unittest.TestCase):
 Реплика: Что здесь произошло?"""
         plan = build_scene_plan(script, 20)
         self.assertEqual(plan["schema"], "firemotion.storyboard.v2")
-        self.assertEqual(plan["shot_count"], 2)
+        self.assertEqual(plan["shot_count"], 4)
         self.assertEqual(plan["shots"][0]["environment"], "forest")
-        self.assertEqual(plan["shots"][1]["environment"], "lab")
+        self.assertEqual(plan["shots"][2]["environment"], "lab")
         self.assertEqual(plan["shots"][0]["action"], "walk")
-        self.assertEqual(plan["shots"][1]["action"], "run")
-        self.assertEqual(plan["shots"][0]["caption"], "Где все?")
+        self.assertEqual(plan["shots"][2]["action"], "run")
+        self.assertEqual(plan["shots"][1]["caption"], "Где все?")
         self.assertNotEqual(plan["shots"][0]["camera"], plan["shots"][1]["camera"])
+
+
+    def test_story_plan_passes_cast_and_props_to_the_blender_scene(self):
+        plan = build_scene_plan(
+            "СЦЕНА 1 — Лаборатория\\nRaven: Открой дверь и осмотри компьютер.\\nNova: Я активирую панель.",
+            12,
+        )
+        self.assertEqual(plan["cast"], ["Raven", "Nova"])
+        self.assertIn("door", plan["unique_props"])
+        self.assertIn("computer", plan["unique_props"])
+        self.assertIn("control", plan["unique_props"])
+        self.assertTrue({"props", "speaker_index", "camera_move"} <= set(plan["shots"][0]))
+        self.assertIn("FPS = int(cfg.get(\"fps\", 24))", _BLENDER_SCRIPT)
+        self.assertIn("companion_rig.animation_data.action = rig.animation_data.action", _BLENDER_SCRIPT)
 
     def test_unknown_content_falls_back_to_restricted_safe_templates(self):
         plan = build_scene_plan("Make a beautiful professional intro.", 4)
