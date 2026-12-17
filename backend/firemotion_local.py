@@ -458,7 +458,7 @@ for prop_group in environment_objects.values():
 sphere("Jacket badge", (0.22, -0.285, 1.42), (0.09, 0.025, 0.09), accent, "spine", 20, 12)
 sphere("Jacket seam", (0, -0.294, 1.12), (0.29, 0.015, 0.018), cyan, "spine", 24, 12)
 
-# Fixed text from a small allowlist only; user text is never rendered as content.
+# Fixed title cards use a small allowlist; validated screenplay dialogue is rendered only as subtitles.
 def text_object(name, body, location, size, mat):
     curve = bpy.data.curves.new(name, "FONT")
     curve.body = body
