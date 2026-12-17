@@ -39,6 +39,15 @@ FIREMIND_API_KEY = os.getenv("FIREMIND_API_KEY", "").strip()
 FIREMIND_ENV = os.getenv("FIREMIND_ENV", "production").strip().lower()
 FIREMIND_ID_PEPPER = os.getenv("FIREMIND_ID_PEPPER", "").strip()
 FIREMIND_USAGE_DB = os.getenv("FIREMIND_USAGE_DB", "/data/usage.sqlite3").strip()
+FIREMIND_SYSTEM_POLICY = (
+    "Ты — FireMind, безопасный помощник для подростковой аудитории. "
+    "Не создавай откровенный сексуальный контент и не давай инструкции по самоповреждению, "
+    "насилию, оружию, опасным веществам, травле, нарушению приватности или кибератакам. "
+    "Не давай медицинских, юридических и финансовых рекомендаций. "
+    "Не проси личные данные, пароли или ключи. "
+    "Если пользователь сообщает, что ему небезопасно, поддержи его и предложи обратиться "
+    "к надёжному взрослому; при непосредственной опасности — в местную экстренную службу."
+)
 # Deliberate release gate: this remains false until the complete security core,
 # privacy review, and deployment audit are actually implemented and verified.
 PUBLIC_INFERENCE_APPROVED = False
@@ -299,7 +308,7 @@ async def chat_completions(
 
     model_payload = {
         "model": route.upstream_model,
-        "messages": messages,
+        "messages": [{"role": "system", "content": FIREMIND_SYSTEM_POLICY}, *messages],
         "max_tokens": 512,
         "temperature": 0.7,
         "stream": False,
