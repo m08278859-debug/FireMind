@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, feature/firemind-cloud-animation-suite, feature/firemind-p2p-animation-workers]
   pull_request:
-    branches: [main, feature/firemind-animation-studio-only]
+    branches: [main, feature/firemind-animation-studio-only, feature/firemind-cloud-animation-suite]
   workflow_dispatch:
 
 permissions:
