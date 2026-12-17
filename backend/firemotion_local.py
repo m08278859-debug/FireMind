@@ -867,19 +867,40 @@ def render_firemotion_to_path(
             blend_path = work / "firemotion_scene.blend"
             config_path.write_text(json.dumps(plan), encoding="utf-8")
             script_path.write_text(_BLENDER_SCRIPT, encoding="utf-8")
-            output_base = work / "animation"
             command = [
                 blender, "--background", "--factory-startup", "--python",
-                str(script_path), "--", str(config_path), str(output_base), str(blend_path),
+                str(script_path), "--", str(config_path), str(mp4_path), str(blend_path),
             ]
             rendered = _run(
                 command,
                 timeout=min(int(timeout_seconds), MAX_RENDER_WALL_SECONDS),
-                capture_output=False,
+                capture_output=True,
             )
+            diagnostics = ((rendered.stderr or "") + "\\n" + (rendered.stdout or ""))[-1800:]
             if rendered.returncode != 0:
-                diagnostics = (rendered.stderr or rendered.stdout or "")[-1000:]
                 raise FireMotionRenderError("Blender could not render the scene: " + diagnostics)
+
+            # Blender versions differ in whether FFmpeg appends a frame-range suffix
+            # to the requested filepath. Accept exactly one matching generated MP4
+            # and normalize it to the filename used by validation and ZIP packaging.
+            if not mp4_path.is_file():
+                generated_mp4s = sorted(
+                    candidate for candidate in work.glob("animation*.mp4")
+                    if candidate.is_file()
+                )
+                if len(generated_mp4s) == 1:
+                    os.replace(generated_mp4s[0], mp4_path)
+                else:
+                    found = ", ".join(candidate.name for candidate in generated_mp4s) or "none"
+                    raise FireMotionRenderError(
+                        "Blender finished without one unambiguous MP4 output "
+                        f"(found: {found}). {diagnostics}"
+                    )
+            if mp4_path.stat().st_size < 512:
+                raise FireMotionRenderError(
+                    f"Blender produced an MP4 smaller than the minimum valid size "
+                    f"({mp4_path.stat().st_size} bytes). {diagnostics}"
+                )
             media_info = _validate_mp4(mp4_path, ffprobe, plan["duration"])
 
             if output_format == "mp4":
