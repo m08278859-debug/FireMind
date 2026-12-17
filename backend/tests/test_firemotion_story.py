@@ -80,6 +80,19 @@ Nova активирует компьютер и изучает карту."""
         self.assertEqual(board["shots"][-1]["expression"], "worried")
         self.assertEqual(board["shots"][-1]["camera"], "low")
 
+    def test_temporal_clauses_become_separate_action_shots(self):
+        board = build_storyboard(
+            """Сцена 1 — лаборатория
+Герой открывает дверь, затем крадётся по коридору, внезапно спотыкается.""",
+            12,
+        )
+        self.assertEqual(board["shot_count"], 3)
+        self.assertEqual(
+            [shot["action"] for shot in board["shots"]],
+            ["open", "sneak", "fall"],
+        )
+        self.assertEqual([shot["environment"] for shot in board["shots"]], ["lab", "lab", "lab"])
+
     def test_control_panel_alias_is_detected_as_interactable_prop(self):
         board = build_storyboard(
             "Сцена 1 — лаборатория\nNova: Активирует панель управления.",
