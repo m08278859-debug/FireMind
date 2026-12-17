@@ -23,7 +23,7 @@ jobs:
       - name: Install Blender and ffmpeg for the real renderer smoke test
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends blender ffmpeg fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends blender ffmpeg fonts-dejavu-core libgl1-mesa-dri libegl1
 
       - name: Install backend dependencies
         run: python -m pip install -r backend/requirements.txt
