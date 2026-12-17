@@ -38,6 +38,7 @@ from firemotion_router import (
     resolve_firemotion_engine,
     FireMotionRouteUnavailable,
 )
+from firemotion_prompts import build_firemotion_prompt
 
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
 FIREMIND_API_KEY = os.getenv("FIREMIND_API_KEY", "").strip()
@@ -591,11 +592,20 @@ async def animation_generate(
 
     prompt = prompt.strip()
     task_type = "video" if model_id == "wan-video" else "animation"
+    try:
+        provider_prompt = build_firemotion_prompt(prompt, output_format)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # Screen both the user's original brief and the final provider prompt. The
+    # latter includes fixed director guidance and is subject to the same rules.
     policy = inspect_generation_prompt(prompt, task_type)
-    if policy.blocked:
-        raise HTTPException(status_code=400, detail=policy.reply)
-    media_policy_reason = blocked_media_prompt_reason(prompt)
-    motion_policy_reason = blocked_motion_prompt_reason(prompt)
+    final_policy = inspect_generation_prompt(provider_prompt, task_type)
+    if policy.blocked or final_policy.blocked:
+        blocked = policy if policy.blocked else final_policy
+        raise HTTPException(status_code=400, detail=blocked.reply)
+    media_policy_reason = blocked_media_prompt_reason(provider_prompt)
+    motion_policy_reason = blocked_motion_prompt_reason(provider_prompt)
     if media_policy_reason or motion_policy_reason:
         raise HTTPException(status_code=400, detail=media_policy_reason or motion_policy_reason)
     if not visual_output_review_available():
@@ -632,7 +642,7 @@ async def animation_generate(
     try:
         if model_id == "kimodo-3d":
             result = await generate_kimodo_motion(
-                prompt,
+                provider_prompt,
                 duration_seconds=duration,
                 output_format=output_format,
             )
@@ -651,7 +661,7 @@ async def animation_generate(
             file_name = result["file_name"]
             output_type = "3d_animation"
         else:
-            media_bytes = await run_in_threadpool(run_video_generation, prompt)
+            media_bytes = await run_in_threadpool(run_video_generation, provider_prompt)
             mime_type = "video/mp4"
             file_name = "FireMotion-video.mp4"
             output_type = "video"
