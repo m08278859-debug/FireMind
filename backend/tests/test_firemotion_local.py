@@ -8,6 +8,7 @@ from firemotion_local import (
     FireMotionRenderError,
     build_scene_plan,
     _validate_mp4,
+    _BLENDER_SCRIPT,
 )
 
 
@@ -69,6 +70,12 @@ class FireMotionLocalTests(unittest.TestCase):
         self.assertEqual(result["bytes"][4:8], b"ftyp")
         self.assertEqual(result["media_validation"]["fps"], 24)
         self.assertEqual(result["media_validation"]["width"], 1280)
+
+    def test_blender_scene_has_animated_facial_features(self):
+        self.assertIn("eye_objects", _BLENDER_SCRIPT)
+        self.assertIn("blink_envelope", _BLENDER_SCRIPT)
+        self.assertIn("Animated mouth", _BLENDER_SCRIPT)
+        self.assertIn("mouth.keyframe_insert", _BLENDER_SCRIPT)
 
     def test_mp4_validator_rejects_non_media(self):
         with tempfile.TemporaryDirectory() as directory:
