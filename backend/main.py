@@ -169,8 +169,8 @@ async def chat_completions(
 
     messages = _validate_messages(payload)
 
-    # This is a conservative topic/secret gate, not the planned 45-filter and
-    # six-model security system. It intentionally runs before any model request.
+    # The 45 deterministic local rules run before any model request.
+    # Six external model providers remain disabled; no prompts leave this host.
     for message in messages:
         if message["role"] != "user":
             continue
