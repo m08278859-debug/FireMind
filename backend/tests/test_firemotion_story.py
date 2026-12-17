@@ -29,7 +29,8 @@ class FireMotionStoryTests(unittest.TestCase):
         )
         self.assertGreaterEqual(board["shot_count"], 3)
         self.assertEqual(board["shots"][1]["environment"], "studio")
-        self.assertEqual(board["shots"][1]["action"], "react")
+        self.assertEqual(board["shots"][1]["action"], "look")
+        self.assertEqual(board["shots"][1]["expression"], "surprised")
         self.assertEqual(board["shots"][2]["action"], "jump")
 
     def test_camera_and_story_variation_are_deterministic(self):
