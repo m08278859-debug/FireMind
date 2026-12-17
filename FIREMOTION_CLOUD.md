@@ -1,8 +1,14 @@
 # FireMotion cloud studio
 
-FireMotion is the hosted 3D motion/video subsystem in the Android app. It does not replace Fire 1 and does not download the animation model weights to the phone. The Android app sends prompts to the FireMind API.
+Fire 1 remains the universal text/coding assistant. FireMotion is a separate animation director/orchestrator: the user sends one brief, and the backend automatically selects an internal motion or video engine based on the requested deliverable. The Android app is only the interface; it does not run these cloud models or download their weights.
 
-## Models
+## Public model layout
+
+- **Fire 1** — universal model for chat and coding.
+- **FireMotion** — the only animation system shown to the user. It automatically routes to two specialist motion engines (Kimodo and Uthana) and the existing short-video renderer when MP4 is requested. Users do not choose provider models manually.
+- Uthana automatic routing is disabled unless both `FIREMOTION_UTHANA_ENABLED=1` and `FIREMOTION_AUTO_USE_PAID=1` are set by the server operator. This prevents accidental paid inference.
+
+## Internal generation engines
 
 ### Kimodo text-to-motion
 - Provider model: \`sprited/kimodo\` on Replicate.
@@ -20,11 +26,17 @@ FireMotion is the hosted 3D motion/video subsystem in the Android app. It does n
 - Provider: Hugging Face Inference Providers.
 - Output: MP4 video, not editable keyframes or a Blender scene.
 
+## Automatic routing
+
+`POST /v1/animation/generate` accepts `model: firemotion` with `output_format` set to `glb`, `bvh`, `fbx`, or `mp4`. The server chooses the compatible configured engine. `fbx` and automatic Uthana selection require explicit paid-engine opt-in. The Android studio exposes one FireMotion entry rather than separate provider buttons.
+
+This is engine selection, not a finished professional creator pipeline: the current motion models produce short skeletal/rigged motion, and the MP4 renderer produces short video clips. Automated storyboarding, character/asset creation, facial acting, multi-shot continuity, sound design, editing, scene rendering, and SFM project export are not yet integrated.
+
 ## Shared safety pipeline
 
 All universal-text, Kimodo, Uthana, Wan, and image-generation prompts pass the same FM01–FM45 deterministic local rules. Supplemental age-appropriate restrictions also block explicit sexual content, sexual exploitation, graphic violence, self-harm instructions/depictions, dangerous challenges, deepfakes, weapon/explosive generation, substance promotion, and extremist recruitment/propaganda. The universal text model's response is checked again before it reaches the app.
 
-**Generated-media safety limitation:** prompt screening cannot inspect the actual pixels or animation stored in generated files. FireMind does not yet have an independently validated visual moderation model. Consequently all image, video and 3D animation endpoints fail closed and do not return generated files until visual moderation is implemented and tested. A provider's own filters, output filenames, MIME types and file signatures are not sufficient proof that the content is safe.
+**Generated-media safety limitation:** prompt screening cannot inspect the actual pixels or animation stored in generated files. FireMind does not yet have an independently validated visual moderation model. Consequently all image, video and 3D animation endpoints fail closed and do not return generated files until visual moderation is implemented and tested. The automatic router does not bypass this gate. A provider's own filters, output filenames, MIME types and file signatures are not sufficient proof that the content is safe.
 
 ## Server and provider security
 - Provider tokens remain server-side only; never embed them in the APK or commit them to Git.
