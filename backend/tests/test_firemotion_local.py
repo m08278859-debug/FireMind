@@ -12,6 +12,13 @@ from firemotion_local import (
 
 
 class FireMotionLocalTests(unittest.TestCase):
+    def test_prompt_actions_are_ordered_and_limited(self):
+        plan = build_scene_plan(
+            "A creator walks into a studio, waves hello, and claps.",
+            6,
+        )
+        self.assertEqual(plan["actions"], ["walk", "wave", "clap"])
+
     def test_builds_creator_scene_from_neutral_prompt(self):
         plan = build_scene_plan(
             "Create a gaming intro where a character waves hello in a neon studio.",
