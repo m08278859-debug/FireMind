@@ -538,7 +538,7 @@ async def p2p_register_worker(
 ) -> dict[str, Any]:
     if not _p2p_release_enabled():
         raise HTTPException(status_code=503, detail="P2P workers are disabled by the server operator or production release gate")
-    if not FIREMIND_P2P_ENROLLMENT_TOKEN or len(FIREMIND_P2P_ENROLLMENT_TOKEN) < 32:
+    if not enrollment_token_matches(FIREMIND_P2P_ENROLLMENT_TOKEN, FIREMIND_P2P_ENROLLMENT_TOKEN):
         raise HTTPException(status_code=503, detail="P2P worker enrollment is not configured")
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Worker enrollment token is required")
@@ -564,13 +564,17 @@ async def p2p_register_worker(
 
 
 def _require_p2p_admin(authorization: str | None) -> None:
-    if not FIREMIND_P2P_ADMIN_TOKEN or len(FIREMIND_P2P_ADMIN_TOKEN) < 32:
+    admin_token = FIREMIND_P2P_ADMIN_TOKEN
+    if (
+        len(admin_token) < 32
+        or admin_token.lower().startswith(("replace_", "replace-", "change_me", "changeme", "example"))
+    ):
         raise HTTPException(status_code=503, detail="P2P admin authorization is not configured")
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="P2P admin token is required")
     if not hmac.compare_digest(
         authorization[7:].strip().encode("utf-8"),
-        FIREMIND_P2P_ADMIN_TOKEN.encode("utf-8"),
+        admin_token.encode("utf-8"),
     ):
         raise HTTPException(status_code=401, detail="P2P admin token is invalid")
 
