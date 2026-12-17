@@ -6,7 +6,8 @@ FireMind is an Android chat client for the Fire 1 GGUF model and a separately ho
 
 - Android client source and GitHub Actions APK build workflow are included.
 - Docker Compose starts a model downloader, llama.cpp and a FastAPI gateway.
-- The APK does not contain model weights; it sends chat context to a configured HTTPS endpoint.
+- The APK does not contain model weights; it asks the API for the enabled model catalog (`GET /v1/models`) and sends chat requests with a selected model ID.
+- The gateway routes only to operator-allowlisted OpenAI-compatible model endpoints. The default registry enables the local `fire-1` llama.cpp worker; additional hosted-provider routes require explicit server-side configuration.
 - Fire 1 currently points at a Qwen2.5-Coder-0.5B GGUF file stored in the user's Hugging Face repository. This is a small coding-focused model, not a newly trained general-purpose model or a ChatGPT-scale system.
 - **No inference server is deployed by this repository.**
 - **Public inference is disabled in production mode.** The current release gate is deliberately closed.
@@ -26,7 +27,7 @@ These 45 rules are transparent heuristic checks, **not** 45 independent ML model
 ## Not implemented or deliberately disabled
 
 - Six third-party cloud safety models: disabled. No chat prompts are sent to external moderation providers.
-- P2P discovery and distributed inference: not implemented.
+- P2P discovery and distributed inference: not implemented. The model connector can route to manually configured private workers, but there is no peer discovery, worker authentication or NAT traversal.
 - Public file-upload endpoint: not implemented. A temporary staging primitive exists with cleanup tests, but no file format processor is exposed.
 - Image/video/audio generation, accounts, persistent chat history, admin analytics: not implemented.
 - No production inference host is provisioned.
@@ -39,6 +40,7 @@ Third-party safety models and P2P nodes require additional data recipients, proc
 - PRIVACY_COMPLIANCE_DRAFT_RU.md — draft processing notice; placeholders must be completed by the real operator.
 - DATA_LIFECYCLE.md — data flow, retention and file staging.
 - SECURITY_CORE_STATUS.md — actual safety-rule status.
+- MODEL_CONNECTOR.md — model catalog API, allowlisted routing, and Hugging Face provider configuration.
 - CLOUD_SAFETY_MODELS.md — why third-party validators are disabled.
 - P2P_ARCHITECTURE.md — P2P risks and staged design.
 - PRE_RELEASE_CHECKLIST.md — release blockers.
