@@ -9,10 +9,13 @@ from fastapi.responses import JSONResponse
 
 from security_core import inspect_assistant_text, inspect_user_text
 from model_connector import get_model, list_models
+from usage_store import check_request_rate, derive_install_hash, get_usage_snapshot, RateLimitExceeded
 
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
 FIREMIND_API_KEY = os.getenv("FIREMIND_API_KEY", "").strip()
 FIREMIND_ENV = os.getenv("FIREMIND_ENV", "production").strip().lower()
+FIREMIND_ID_PEPPER = os.getenv("FIREMIND_ID_PEPPER", "").strip()
+FIREMIND_USAGE_DB = os.getenv("FIREMIND_USAGE_DB", "/data/usage.sqlite3").strip()
 # Deliberate release gate: this remains false until the complete security core,
 # privacy review, and deployment audit are actually implemented and verified.
 PUBLIC_INFERENCE_APPROVED = False
@@ -73,6 +76,26 @@ def require_auth(authorization: str | None) -> None:
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
 
+def require_install_identity(install_id: str | None) -> str:
+    try:
+        return derive_install_hash(install_id, FIREMIND_ID_PEPPER)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="Installation quota tracking is not configured") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="A valid installation ID is required") from exc
+
+
+def enforce_request_rate(client_hash: str) -> None:
+    try:
+        check_request_rate(client_hash, FIREMIND_USAGE_DB)
+    except RateLimitExceeded as exc:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests. Try again shortly.",
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+
+
 @app.get("/")
 async def root() -> dict[str, str]:
     return {"name": "FireMind API", "status": "gateway-online"}
@@ -107,9 +130,32 @@ async def health() -> JSONResponse:
 
 
 @app.get("/v1/models")
-async def models(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+async def models(
+    authorization: str | None = Header(default=None),
+    install_id: str | None = Header(default=None, alias="X-FireMind-Install-ID"),
+) -> dict[str, Any]:
     require_auth(authorization)
+    require_install_identity(install_id)
     return list_models()
+
+
+@app.get("/v1/usage")
+async def usage(
+    authorization: str | None = Header(default=None),
+    install_id: str | None = Header(default=None, alias="X-FireMind-Install-ID"),
+) -> dict[str, Any]:
+    require_auth(authorization)
+    identity = require_install_identity(install_id)
+    snapshot = get_usage_snapshot(identity, FIREMIND_USAGE_DB)
+    enabled = {"deep_reasoning": False, "image_generation": False, "video_generation": False}
+    for feature, status in snapshot["features"].items():
+        status["enabled"] = enabled[feature]
+    snapshot["object"] = "firemind.usage"
+    snapshot["notice"] = (
+        "Quotas are stored per app installation and do not reset automatically. "
+        "Deep-reasoning and image/video generation services are not connected in this build."
+    )
+    return snapshot
 
 
 def _validate_messages(payload: Any) -> list[dict[str, str]]:
@@ -170,8 +216,11 @@ def _blocked_response(message: str, category: str) -> JSONResponse:
 async def chat_completions(
     request: Request,
     authorization: str | None = Header(default=None),
+    install_id: str | None = Header(default=None, alias="X-FireMind-Install-ID"),
 ) -> JSONResponse:
     require_auth(authorization)
+    install_identity = require_install_identity(install_id)
+    enforce_request_rate(install_identity)
 
     if FIREMIND_ENV == "production" and not PUBLIC_INFERENCE_APPROVED:
         raise HTTPException(
@@ -237,6 +286,8 @@ async def chat_completions(
     if not upstream.is_success:
         # Do not expose host paths, stack traces, or raw provider diagnostics.
         raise HTTPException(status_code=503, detail="Model service returned an error")
+    if len(upstream.content) > 1_000_000:
+        raise HTTPException(status_code=502, detail="Model service response is too large")
 
     try:
         result = upstream.json()
@@ -252,6 +303,8 @@ async def chat_completions(
     answer_text = first_choice["message"].get("content")
     if not isinstance(answer_text, str):
         raise HTTPException(status_code=502, detail="Model service returned a non-text response")
+    if len(answer_text) > 20_000:
+        raise HTTPException(status_code=502, detail="Model service response is too long")
 
     # Re-check the model output before returning it to the client.
     output_decision = inspect_assistant_text(answer_text)

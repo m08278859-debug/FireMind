@@ -28,7 +28,7 @@ jobs:
       - name: Check shell and Python syntax
         run: |
           bash -n infra/oracle/bootstrap.sh
-          python -m py_compile infra/download_model.py backend/main.py backend/security_core.py backend/model_connector.py backend/ephemeral_files.py
+          python -m py_compile infra/download_model.py backend/main.py backend/security_core.py backend/model_connector.py backend/ephemeral_files.py backend/usage_store.py
           python -m unittest discover -s backend -p "test_*.py" -v
 
       - name: Validate deployment YAML

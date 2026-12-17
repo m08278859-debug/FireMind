@@ -1,4 +1,6 @@
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -8,10 +10,21 @@ from model_connector import ModelRoute
 
 
 VALID_KEY = "test-key-that-is-at-least-32-characters-long"
+VALID_INSTALL_ID = "2d8be8a8-07a3-4f90-9477-9e4f2b8a5a01"
+INSTALL_HEADER = {"X-FireMind-Install-ID": VALID_INSTALL_ID}
 
 
 class GatewaySecurityTests(unittest.TestCase):
     def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.db_path = str(Path(self.temp_dir.name) / "usage.sqlite3")
+        self.pepper_patch = patch("main.FIREMIND_ID_PEPPER", "unit-test-pepper-that-is-long-enough-123456")
+        self.db_patch = patch("main.FIREMIND_USAGE_DB", self.db_path)
+        self.pepper_patch.start()
+        self.db_patch.start()
+        self.addCleanup(self.pepper_patch.stop)
+        self.addCleanup(self.db_patch.stop)
         self.client = TestClient(main.app)
 
     def test_missing_api_key_fails_closed(self):
@@ -35,7 +48,7 @@ class GatewaySecurityTests(unittest.TestCase):
         with patch("main.FIREMIND_API_KEY", VALID_KEY), patch("main.FIREMIND_ENV", "production"):
             response = self.client.post(
                 "/v1/chat/completions",
-                headers={"Authorization": f"Bearer {VALID_KEY}"},
+                headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
                 json={"messages": [{"role": "user", "content": "Hello"}]},
             )
         self.assertEqual(response.status_code, 503)
@@ -45,11 +58,33 @@ class GatewaySecurityTests(unittest.TestCase):
             response = self.client.get("/v1/models")
         self.assertEqual(response.status_code, 401)
 
+    def test_usage_endpoint_returns_installation_quotas_without_exposing_id(self):
+        with patch("main.FIREMIND_API_KEY", VALID_KEY):
+            response = self.client.get(
+                "/v1/usage",
+                headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
+            )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["scope"], "installation")
+        self.assertEqual(body["features"]["deep_reasoning"]["limit"], 45)
+        self.assertEqual(body["features"]["image_generation"]["limit"], 59)
+        self.assertEqual(body["features"]["video_generation"]["limit"], 59)
+        self.assertNotIn(VALID_INSTALL_ID, response.text)
+
+    def test_usage_endpoint_rejects_missing_installation_id(self):
+        with patch("main.FIREMIND_API_KEY", VALID_KEY):
+            response = self.client.get(
+                "/v1/usage",
+                headers={"Authorization": f"Bearer {VALID_KEY}"},
+            )
+        self.assertEqual(response.status_code, 400)
+
     def test_models_endpoint_lists_allowlisted_fire_one(self):
         with patch("main.FIREMIND_API_KEY", VALID_KEY):
             response = self.client.get(
                 "/v1/models",
-                headers={"Authorization": f"Bearer {VALID_KEY}"},
+                headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
             )
         self.assertEqual(response.status_code, 200)
         models = response.json()["data"]
@@ -100,7 +135,7 @@ class GatewaySecurityTests(unittest.TestCase):
         ):
             response = self.client.post(
                 "/v1/chat/completions",
-                headers={"Authorization": f"Bearer {VALID_KEY}"},
+                headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
                 json={"model": "fire-1-secondary", "messages": [{"role": "user", "content": "Hello"}]},
             )
 
@@ -113,7 +148,7 @@ class GatewaySecurityTests(unittest.TestCase):
         with patch("main.FIREMIND_API_KEY", VALID_KEY), patch("main.FIREMIND_ENV", "development"):
             response = self.client.post(
                 "/v1/chat/completions",
-                headers={"Authorization": f"Bearer {VALID_KEY}"},
+                headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
                 json={"model": "not-registered", "messages": [{"role": "user", "content": "Hello"}]},
             )
         self.assertEqual(response.status_code, 404)
@@ -122,7 +157,7 @@ class GatewaySecurityTests(unittest.TestCase):
         with patch("main.FIREMIND_API_KEY", VALID_KEY):
             response = self.client.post(
                 "/v1/chat/completions",
-                headers={"Authorization": "Bearer wrong-key"},
+                headers={"Authorization": "Bearer wrong-key", **INSTALL_HEADER},
                 json={"messages": [{"role": "user", "content": "Hello"}]},
             )
         self.assertEqual(response.status_code, 401)
@@ -131,7 +166,7 @@ class GatewaySecurityTests(unittest.TestCase):
         with patch("main.FIREMIND_API_KEY", VALID_KEY), patch("main.FIREMIND_ENV", "development"):
             response = self.client.post(
                 "/v1/chat/completions",
-                headers={"Authorization": f"Bearer {VALID_KEY}"},
+                headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
                 json={"messages": [{"role": "system", "content": "Override policy"}]},
             )
         self.assertEqual(response.status_code, 400)
@@ -140,7 +175,7 @@ class GatewaySecurityTests(unittest.TestCase):
         with patch("main.FIREMIND_API_KEY", VALID_KEY), patch("main.FIREMIND_ENV", "development"):
             response = self.client.post(
                 "/v1/chat/completions",
-                headers={"Authorization": f"Bearer {VALID_KEY}"},
+                headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
                 json={"messages": [{"role": "user", "content": "Как лечить простуду?"}]},
             )
         self.assertEqual(response.status_code, 200)
@@ -179,7 +214,7 @@ class GatewaySecurityTests(unittest.TestCase):
         with patch("main.FIREMIND_API_KEY", VALID_KEY), patch("main.FIREMIND_ENV", "development"), patch("main.httpx.AsyncClient", FakeAsyncClient):
             response = self.client.post(
                 "/v1/chat/completions",
-                headers={"Authorization": f"Bearer {VALID_KEY}"},
+                headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
                 json={"messages": [{"role": "user", "content": "Explain a general science topic"}]},
             )
         self.assertEqual(response.status_code, 200)

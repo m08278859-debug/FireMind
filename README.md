@@ -18,6 +18,8 @@ FireMind is an Android chat client for the Fire 1 GGUF model and a separately ho
 - Inbound user messages are checked before model inference.
 - Model output is checked again before it is returned.
 - Request size, number of messages, message length and allowed roles are restricted.
+- Per-install request throttling (30 chat requests/minute) is enforced with an atomic SQLite store.
+- Quota counters are stored in a persistent Docker volume; only HMAC-derived installation IDs are stored.
 - Missing/example API keys fail closed.
 - The Android client accepts HTTPS endpoints only and provides local chat deletion.
 - Reverse-proxy defaults disable access logs and limit request rate in the prepared Oracle bootstrap.
@@ -30,6 +32,7 @@ These 45 rules are transparent heuristic checks, **not** 45 independent ML model
 - P2P discovery and distributed inference: not implemented. The model connector can route to manually configured private workers, but there is no peer discovery, worker authentication or NAT traversal.
 - Public file-upload endpoint: not implemented. A temporary staging primitive exists with cleanup tests, but no file format processor is exposed.
 - Image/video/audio generation, accounts, persistent chat history, admin analytics: not implemented.
+- Deep reasoning and image/video quota ceilings are registered (45 / 59 / 59 per installation), but those features are not connected and therefore are not yet consumed.
 - No production inference host is provisioned.
 
 Third-party safety models and P2P nodes require additional data recipients, processing locations, contracts, retention review and a documented legal basis. They remain off rather than silently disclosing user chats.
@@ -40,6 +43,7 @@ Third-party safety models and P2P nodes require additional data recipients, proc
 - PRIVACY_COMPLIANCE_DRAFT_RU.md — draft processing notice; placeholders must be completed by the real operator.
 - DATA_LIFECYCLE.md — data flow, retention and file staging.
 - SECURITY_CORE_STATUS.md — actual safety-rule status.
+- QUOTAS_AND_LIMITS.md — quota accounting, retention, installation identity, and current feature availability.
 - MODEL_CONNECTOR.md — model catalog API, allowlisted routing, and Hugging Face provider configuration.
 - CLOUD_SAFETY_MODELS.md — why third-party validators are disabled.
 - P2P_ARCHITECTURE.md — P2P risks and staged design.
@@ -62,3 +66,12 @@ The Oracle bootstrap uses production mode, where inference remains blocked until
 ## Third-party model
 
 The upstream Qwen2.5-Coder-0.5B-Instruct-GGUF repository declares Apache 2.0. The exact file in the user's Fire100/Fire_1 repository has not been hash-compared with the upstream artifact; preserve the license and verify provenance before distributing it.
+
+
+## Quotas and installation identity
+
+The API exposes GET /v1/usage. Its limits are 45 deep-reasoning runs, 59 image generations, and 59 video generations per app installation. Counters do not reset automatically and persist in the named firemind-data Docker volume. The Android app creates a random UUID for each installation and sends it in the X-FireMind-Install-ID header. The server stores only an HMAC-derived pseudonymous value, not the raw UUID.
+
+This is per-installation accounting, not verified per-person accounting. Reinstalling the app, clearing its data, or modifying a client can create a new installation identity. Stronger per-person enforcement would require an account or another verified identity, which this no-registration prototype does not have. The installation identifier is still a pseudonymous online identifier and must be disclosed in the privacy notice.
+
+The quota reservation helpers are ready for generation services to reserve a slot before work and commit or refund it after completion. Deep reasoning and image/video generation are not connected in this build. Their displayed remaining counts therefore do not decrease yet. Do not market these features as available until their providers, server endpoints, abuse controls, and tests are completed.

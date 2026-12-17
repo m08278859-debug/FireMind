@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -95,6 +96,11 @@ class MainActivity : ComponentActivity() {
 private fun FireMindScreen() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("firemind", 0) }
+    val installId = remember {
+        (prefs.getString("install_id", null) ?: UUID.randomUUID().toString()).also {
+            prefs.edit().putString("install_id", it).apply()
+        }
+    }
     var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "") ?: "") }
     var apiKey by remember { mutableStateOf("") }
     var draftEndpoint by remember { mutableStateOf(endpoint) }
@@ -107,6 +113,8 @@ private fun FireMindScreen() {
     var selectedModel by remember { mutableStateOf(prefs.getString("model", "fire-1") ?: "fire-1") }
     var availableModels by remember { mutableStateOf(listOf(ModelOption("fire-1", "Fire 1", "llama.cpp"))) }
     var modelStatus by remember { mutableStateOf("Список моделей ещё не загружен") }
+    var usageSummary by remember { mutableStateOf("Лимиты: подключи сервер FireMind") }
+    var usageRefreshTick by remember { mutableStateOf(0) }
     var modelRefreshTick by remember { mutableStateOf(0) }
     var showModelsDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -131,7 +139,7 @@ private fun FireMindScreen() {
             modelStatus = "Загружаю каталог моделей…"
             try {
                 val fetched = withContext(Dispatchers.IO) {
-                    requestFireMindModels(endpoint, apiKey)
+                    requestFireMindModels(endpoint, apiKey, installId)
                 }
                 if (fetched.isEmpty()) {
                     modelStatus = "Сервер пока не опубликовал модели"
@@ -145,6 +153,20 @@ private fun FireMindScreen() {
                 }
             } catch (_: Exception) {
                 modelStatus = "Не удалось загрузить каталог. Проверь сервер и API-ключ."
+            }
+        }
+    }
+
+    LaunchedEffect(endpoint, apiKey, installId, usageRefreshTick) {
+        if (endpoint.isBlank()) {
+            usageSummary = "Лимиты появятся после подключения API"
+        } else {
+            try {
+                usageSummary = withContext(Dispatchers.IO) {
+                    requestFireMindUsage(endpoint, apiKey, installId)
+                }
+            } catch (_: Exception) {
+                usageSummary = "Лимиты недоступны: проверь подключение сервера"
             }
         }
     }
@@ -166,7 +188,7 @@ private fun FireMindScreen() {
         scope.launch {
             try {
                 val answer = withContext(Dispatchers.IO) {
-                    requestFireOne(endpoint, apiKey, modelForRequest, requestHistory)
+                    requestFireOne(endpoint, apiKey, installId, modelForRequest, requestHistory)
                 }
                 messages.add(ChatMessage("assistant", answer))
             } catch (e: Exception) {
@@ -174,6 +196,7 @@ private fun FireMindScreen() {
                 messages.add(ChatMessage("assistant", "Не удалось получить ответ от Fire 1. Проверь адрес сервера и подключение.\n\nТехническая информация: $reason"))
             } finally {
                 sending = false
+                usageRefreshTick += 1
             }
         }
     }
@@ -224,6 +247,14 @@ private fun FireMindScreen() {
                     Text("Модель: ${availableModels.firstOrNull { it.id == selectedModel }?.name ?: selectedModel}", color = Accent, fontSize = 11.sp)
                 }
             }
+
+            Text(
+                usageSummary,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                color = Muted,
+                fontSize = 9.sp,
+                lineHeight = 12.sp
+            )
 
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
@@ -467,7 +498,37 @@ private fun MessageBubble(message: ChatMessage) {
     }
 }
 
-private fun requestFireMindModels(endpoint: String, apiKey: String): List<ModelOption> {
+private fun requestFireMindUsage(endpoint: String, apiKey: String, installId: String): String {
+    val baseUrl = URL(endpoint.trimEnd('/'))
+    require(baseUrl.protocol == "https" && !baseUrl.host.isNullOrBlank() && baseUrl.userInfo == null && baseUrl.query == null && baseUrl.ref == null) {
+        "Для защиты переписки разрешены только корректные HTTPS-адреса."
+    }
+    val connection = (URL("${baseUrl.toString().trimEnd('/')}/v1/usage").openConnection() as HttpURLConnection)
+    try {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 12_000
+        connection.readTimeout = 12_000
+        connection.setRequestProperty("X-FireMind-Install-ID", installId)
+        if (apiKey.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $apiKey")
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) {
+            val detail = runCatching { JSONObject(responseText).optString("detail") }.getOrNull()
+            throw IllegalStateException(detail?.takeIf { it.isNotBlank() } ?: "HTTP $code")
+        }
+        val root = JSONObject(responseText).getJSONObject("features")
+        fun remaining(feature: String): String {
+            val data = root.getJSONObject(feature)
+            return "${data.getInt("remaining")}/${data.getInt("limit")}"
+        }
+        return "Остаток: глубокое мышление ${remaining("deep_reasoning")} · изображения ${remaining("image_generation")} · видео ${remaining("video_generation")}\nФункции глубокой обработки и генерации пока не подключены."
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun requestFireMindModels(endpoint: String, apiKey: String, installId: String): List<ModelOption> {
     val baseUrl = URL(endpoint.trimEnd('/'))
     require(baseUrl.protocol == "https" && !baseUrl.host.isNullOrBlank() && baseUrl.userInfo == null && baseUrl.query == null && baseUrl.ref == null) {
         "Для защиты переписки разрешены только корректные HTTPS-адреса."
@@ -477,6 +538,7 @@ private fun requestFireMindModels(endpoint: String, apiKey: String): List<ModelO
         connection.requestMethod = "GET"
         connection.connectTimeout = 12_000
         connection.readTimeout = 12_000
+        connection.setRequestProperty("X-FireMind-Install-ID", installId)
         if (apiKey.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $apiKey")
         val code = connection.responseCode
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
@@ -503,6 +565,7 @@ private fun requestFireMindModels(endpoint: String, apiKey: String): List<ModelO
 private fun requestFireOne(
     endpoint: String,
     apiKey: String,
+    installId: String,
     modelId: String,
     history: List<ChatMessage>
 ): String {
@@ -517,6 +580,7 @@ private fun requestFireOne(
         connection.readTimeout = 180_000
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")
+        connection.setRequestProperty("X-FireMind-Install-ID", installId)
         if (apiKey.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $apiKey")
 
         val payload = JSONObject()
