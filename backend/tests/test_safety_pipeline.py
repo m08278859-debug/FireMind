@@ -149,7 +149,7 @@ class ApiSafetyGateTests(unittest.TestCase):
     def test_firemotion_cannot_return_output_when_constrained_review_is_disabled(self):
         with patch("main.resolve_firemotion_engine", return_value="blender-local"), \
              patch("main.firemotion_constrained_output_available", return_value=False), \
-             patch("main.render_firemotion") as renderer:
+             patch("main.submit_job") as renderer:
             response = self.client.post(
                 "/v1/animation/generate",
                 headers=HEADERS,
