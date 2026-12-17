@@ -59,7 +59,7 @@ private fun AnimationHubScreen(
             Text("FIREMIND • CREATIVE STUDIO", color = Color(0xFF48D9CB), fontSize = 11.sp)
             Text("Animation Studio", color = Color.White, fontSize = 25.sp)
             Text(
-                "FireMotion — отдельный каталог генеративных моделей. Обработка выполняется на облачных серверах; веса моделей не скачиваются на телефон.",
+                "FireMotion — отдельная P2P-система генерации. Вычисления выполняют добровольные подключённые компьютеры; веса модели не скачиваются на телефон.",
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
             Button(onClick = onOpenFireMotion, modifier = Modifier.fillMaxWidth()) {
@@ -69,7 +69,7 @@ private fun AnimationHubScreen(
                 Text("Открыть Blockbench — 3D-редактор")
             }
             Text(
-                "В FireMotion доступны отдельные движки для скелетного 3D-движения и видеоклипов, если сервер подключил провайдеры. Blender может импортировать GLB/BVH. Прямая интеграция с Source Filmmaker пока не готова.",
+                "FireMotion v1 использует Kimodo для генерации BVH-движений на P2P-узлах. BVH можно импортировать в Blender и вручную перенести на риг персонажа. Blockbench остаётся редактором моделей; прямой экспорт в Source Filmmaker пока не подключён.",
                 color = Color(0xFFADB8CA), fontSize = 12.sp
             )
         }
