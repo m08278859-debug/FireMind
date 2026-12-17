@@ -374,13 +374,14 @@ private fun requestFireMotionModels(
     endpoint: String,
     apiKey: String,
     installId: String
-): List<FireMotionModel> {
+): Pair<List<FireMotionModel>, String> {
     require(endpoint.isNotBlank()) { "API-сервер не задан." }
     val connection = openFireMotionConnection(endpoint, "/v1/animation/models", apiKey, installId, "GET")
     try {
         val body = readFireMotionResponse(connection, 512 * 1024)
-        val data = JSONObject(body.toString(Charsets.UTF_8)).getJSONArray("data")
-        return (0 until data.length()).map { index ->
+        val root = JSONObject(body.toString(Charsets.UTF_8))
+        val data = root.getJSONArray("data")
+        val models = (0 until data.length()).map { index ->
             val item = data.getJSONObject(index)
             val outputs = item.optJSONArray("outputs") ?: JSONArray()
             FireMotionModel(
@@ -393,6 +394,12 @@ private fun requestFireMotionModels(
                 description = item.optString("description", "")
             )
         }
+        val p2p = root.optJSONObject("p2p")
+        val workers = p2p?.optInt("online_workers", 0) ?: 0
+        val queued = p2p?.optInt("queued_jobs", 0) ?: 0
+        val transport = p2p?.optString("transport", "unknown") ?: "unknown"
+        val summary = "P2P: узлов онлайн — " + workers + " · заданий в очереди — " + queued + " · " + transport
+        return Pair(models, summary)
     } finally {
         connection.disconnect()
     }
@@ -408,41 +415,70 @@ private fun requestFireMotionGeneration(
     outputFormat: String
 ): FireMotionFile {
     require(prompt.isNotBlank() && prompt.length <= 1600) { "Опиши движение (до 1600 символов)." }
-    val connection = openFireMotionConnection(endpoint, "/v1/animation/generate", apiKey, installId, "POST")
-    try {
-        connection.doOutput = true
-        connection.setRequestProperty("Content-Type", "application/json")
+    require(model == "kimodo-3d" && outputFormat == "bvh") {
+        "В текущей P2P-версии поддерживается только Kimodo BVH."
+    }
+
+    val createConnection = openFireMotionConnection(endpoint, "/v1/animation/generate", apiKey, installId, "POST")
+    val jobId = try {
+        createConnection.doOutput = true
+        createConnection.setRequestProperty("Content-Type", "application/json")
         val payload = JSONObject()
             .put("model", model)
             .put("prompt", prompt)
             .put("duration_seconds", durationSeconds.toDouble())
-            .put("output_format", outputFormat)
-        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-
-        val body = readFireMotionResponse(connection, 42 * 1024 * 1024)
-        val response = JSONObject(body.toString(Charsets.UTF_8))
-        val encoded = response.getString("content_base64")
-        val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
-        require(bytes.isNotEmpty() && bytes.size <= 30 * 1024 * 1024) { "Полученный файл пустой или слишком большой." }
-        val format = response.getString("format")
-        val mime = response.getString("mime_type")
-        val fileName = response.optString("file_name", "FireMotion-result.$format")
-        val expected = when (format) {
-            "glb" -> "model/gltf-binary"
-            "bvh" -> "text/plain"
-            "mp4" -> "video/mp4"
-            "fbx" -> "application/octet-stream"
-            else -> throw IllegalStateException("Формат результата не поддерживается.")
-        }
-        require(mime == expected) { "Сервер вернул неожиданный MIME-тип." }
-        return FireMotionFile(
-            fileName = File(fileName).name.take(120).ifBlank { "FireMotion-result.$format" },
-            mimeType = mime,
-            format = format,
-            bytes = bytes,
-            model = response.optString("model", model)
-        )
+            .put("output_format", "bvh")
+        createConnection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+        val body = readFireMotionResponse(createConnection, 256 * 1024)
+        JSONObject(body.toString(Charsets.UTF_8)).getString("job_id")
     } finally {
-        connection.disconnect()
+        createConnection.disconnect()
     }
+
+    // The coordinator polls the worker queue; inference is performed by the volunteer peer.
+    repeat(900) {
+        Thread.sleep(2_000)
+        val statusConnection = openFireMotionConnection(
+            endpoint, "/v1/animation/jobs/" + jobId, apiKey, installId, "GET"
+        )
+        try {
+            val body = readFireMotionResponse(statusConnection, 36 * 1024 * 1024)
+            val response = JSONObject(body.toString(Charsets.UTF_8))
+            when (response.getString("status")) {
+                "queued", "running" -> Unit
+                "failed", "cancelled" -> {
+                    val reason = response.optString("error")
+                        .ifBlank { "Совместимый P2P-узел не смог выполнить задание." }
+                    throw IllegalStateException(reason)
+                }
+                "completed" -> {
+                    val encoded = response.getString("content_base64")
+                    val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+                    require(bytes.isNotEmpty() && bytes.size <= 24 * 1024 * 1024) {
+                        "Полученный BVH пустой или слишком большой."
+                    }
+                    val expectedSha = response.getString("sha256")
+                    val actualSha = MessageDigest.getInstance("SHA-256").digest(bytes)
+                        .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+                    require(actualSha.equals(expectedSha, ignoreCase = true)) {
+                        "Контрольная сумма BVH не совпала."
+                    }
+                    require(bytes.toString(Charsets.UTF_8).trimStart().startsWith("HIERARCHY")) {
+                        "Узел вернул файл, который не похож на BVH."
+                    }
+                    return FireMotionFile(
+                        fileName = "FireMotion-" + jobId + ".bvh",
+                        mimeType = "text/plain",
+                        format = "bvh",
+                        bytes = bytes,
+                        model = response.optString("model", model)
+                    )
+                }
+                else -> throw IllegalStateException("Неизвестный статус P2P-задания.")
+            }
+        } finally {
+            statusConnection.disconnect()
+        }
+    }
+    throw IllegalStateException("Время ожидания P2P-задания истекло. Проверь, работает ли узел.")
 }
