@@ -631,7 +631,7 @@ private fun downloadFireMotionResult(
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    if (total > 5L * 1024L * 1024L * 1024L) {
+                    if (total > 4L * 1024L * 1024L * 1024L) {
                         throw IllegalStateException("Файл превышает лимит FireMotion в 5 ГБ.")
                     }
                     destination.write(buffer, 0, count)
