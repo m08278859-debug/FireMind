@@ -76,7 +76,7 @@ class GatewaySecurityTests(unittest.TestCase):
         with patch("main.FIREMIND_API_KEY", VALID_KEY):
             response = self.client.get(
                 "/v1/usage",
-                headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
+                headers={"Authorization": f"Bearer {VALID_KEY}"},
             )
         self.assertEqual(response.status_code, 400)
 
