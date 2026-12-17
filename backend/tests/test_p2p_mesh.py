@@ -157,6 +157,19 @@ class P2PMeshTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             p2p_mesh.complete_job(second["worker_id"], job_id, encoded)
 
+    def test_worker_failure_requeues_task_and_stops_after_three_attempts(self):
+        workers = [self.register("retry-peer-" + str(index)) for index in range(3)]
+        job_id = self.enqueue()
+        states = []
+        for worker in workers:
+            job = p2p_mesh.claim_job(worker["worker_id"])
+            self.assertEqual(job["job_id"], job_id)
+            state = p2p_mesh.fail_job(worker["worker_id"], job_id, "temporary local model failure")
+            states.append(state)
+        self.assertEqual(states, ["queued", "queued", "failed"])
+        result = p2p_mesh.get_job(job_id, "requester-1")
+        self.assertEqual(result["status"], "failed")
+
     def test_failed_or_unauthorized_claim_does_not_assign_job(self):
         worker = self.register()
         job_id = self.enqueue()
