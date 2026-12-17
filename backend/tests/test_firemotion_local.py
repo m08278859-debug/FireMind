@@ -59,7 +59,7 @@ class FireMotionLocalTests(unittest.TestCase):
             output_format="mp4",
         )
         self.assertEqual(result["mime_type"], "video/mp4")
-        self.assertTrue(result["bytes"].startswith(b"\\x00\\x00\\x00"))
+        self.assertEqual(result["bytes"][4:8], b"ftyp")
         self.assertEqual(result["media_validation"]["fps"], 24)
         self.assertEqual(result["media_validation"]["width"], 1280)
 
