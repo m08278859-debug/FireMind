@@ -92,6 +92,7 @@ def submit_job(
     output_format: str,
     reservation_id: str,
 ) -> dict[str, Any]:
+    initialize_job_store()
     duration = float(duration_seconds)
     if not 2.0 <= duration <= MAX_VIDEO_SECONDS:
         raise ValueError("Video duration must be between 2 seconds and 1 hour")
