@@ -111,7 +111,7 @@ class SharedSafetyPipelineTests(unittest.TestCase):
                 ))
 
     def test_image_and_video_adapters_fail_closed_before_provider_call(self):
-        with patch.dict("os.environ", {"HF_TOKEN": "test-token"}):
+        with patch.dict(os.environ, {"HF_TOKEN": "test-token"}):
             with self.assertRaises(MediaProviderNotConfigured):
                 generate_image("A peaceful landscape")
             with self.assertRaises(MediaProviderNotConfigured):
