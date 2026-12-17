@@ -121,8 +121,8 @@ def heartbeat(client: httpx.Client, worker: dict[str, str], active_job_id: str |
 
 
 def _run_kimodo(prompt: str, duration: float) -> bytes:
-    if not prompt or len(prompt) > 1600:
-        raise ValueError("Prompt length is invalid.")
+    if not prompt or len(prompt) > 1600 or prompt.lstrip().startswith("-"):
+        raise ValueError("Prompt length or first argument is invalid.")
     if not 1.0 <= duration <= 10.0:
         raise ValueError("Motion duration is outside the supported range.")
 
@@ -146,6 +146,14 @@ def _run_kimodo(prompt: str, duration: float) -> bytes:
             "--bvh_standard_tpose",
         ]
         environment = os.environ.copy()
+        # Do not expose FireMind enrollment or worker credentials to the model process.
+        for secret_name in (
+            "FIREMIND_P2P_ENROLLMENT_TOKEN",
+            "FIREMIND_API_URL",
+            "FIREMIND_P2P_WORKER_TOKEN",
+            "FIREMIND_P2P_WORKER_TOKEN_FILE",
+        ):
+            environment.pop(secret_name, None)
         environment.setdefault("TEXT_ENCODER_DEVICE", "cpu")
         completed = subprocess.run(
             args,
