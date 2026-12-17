@@ -143,6 +143,18 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+def _expire_stale_jobs(conn: sqlite3.Connection, now: float) -> int:
+    cur = conn.execute(
+        """UPDATE p2p_jobs
+           SET status='failed',
+               error='P2P job expired after 30 minutes without completion',
+               worker_id=NULL,lease_until=NULL,updated_at=?
+           WHERE status IN ('queued','running') AND created_at<?""",
+        (now, now - 1800),
+    )
+    return cur.rowcount
+
+
 def _clean_capabilities(value: Any) -> list[str]:
     if not isinstance(value, list) or not value or len(value) > 8:
         raise ValueError("capabilities must be a non-empty list")
@@ -274,6 +286,7 @@ def enqueue_job(
     job_id = str(uuid.uuid4())
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        _expire_stale_jobs(conn, now)
         cutoff = now - WORKER_STALE_SECONDS
         peer_rows = conn.execute(
             "SELECT capabilities FROM p2p_workers WHERE status='online' AND last_seen>=?",
@@ -417,16 +430,20 @@ def complete_job(worker_id: str, job_id: str, result_b64: str) -> dict[str, Any]
     return {"job_id": job_id, "status": "completed", "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
 
 
-def fail_job(worker_id: str, job_id: str, error: str) -> None:
+def fail_job(worker_id: str, job_id: str, error: str) -> str:
     safe_error = " ".join(str(error).split())[:180]
     with _connect() as conn:
         cur = conn.execute(
-            """UPDATE p2p_jobs SET status='failed',error=?,lease_until=NULL,updated_at=?
+            """UPDATE p2p_jobs
+               SET status=CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END,
+                   error=?,worker_id=NULL,lease_until=NULL,updated_at=?
                WHERE job_id=? AND worker_id=? AND status='running'""",
             (safe_error, time.time(), job_id, worker_id),
         )
         if cur.rowcount != 1:
             raise ValueError("job not found or not assigned to this worker")
+        row = conn.execute("SELECT status FROM p2p_jobs WHERE job_id=?", (job_id,)).fetchone()
+        return str(row["status"])
 
 
 def get_job(job_id: str, requester_hash: str) -> dict[str, Any] | None:
@@ -510,6 +527,7 @@ def admin_workers() -> list[dict[str, Any]]:
 
 def queued_jobs() -> int:
     with _connect() as conn:
+        _expire_stale_jobs(conn, time.time())
         row = conn.execute("SELECT COUNT(*) FROM p2p_jobs WHERE status IN ('queued','running')").fetchone()
     return int(row[0])
 
