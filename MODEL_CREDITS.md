@@ -6,7 +6,7 @@
 - Source: the project's public Fire100/Fire_1 Hugging Face repository.
 - Runtime: llama.cpp, self-hosted as a Docker service.
 - Model downloads are performed over HTTPS from the public model repository. Inference requests are sent only to the FireMind operator's own llama.cpp service. No hosted inference API token is required.
-- The model is a small coding-focused model, not a newly trained general-purpose or ChatGPT-scale model. Verify the exact file hash and upstream license before redistribution.
+- The model is a small coding-focused model, not a newly trained general-purpose or ChatGPT-scale model. Verify the exact file hash, provenance and license before redistribution.
 
 ## FireMotion renderer
 
@@ -14,10 +14,11 @@
 - ffmpeg/ffprobe are installed from the base Linux distribution packages for MP4 encoding and media validation. Retain the license notices associated with the exact distribution build.
 - The FireMotion scene is generated from built-in primitives, materials, a rig and fixed motion presets. It does not download or call Kimodo, Uthana, Wan, Replicate, Hugging Face Inference Providers or any other paid generation API.
 
+## Android app
+
+- The app includes the Blockbench 5.2.4 web editor as an unmodified GPL-3.0-or-later component. The APK build workflow fetches the upstream tagged source and retains its license and build notice.
+- The Android APK no longer builds or includes Stable Diffusion, SprongMotion or other local AI inference runtimes. All FireMotion rendering is performed on the self-hosted backend.
+
 ## Removed hosted models
 
 The former server adapters for sprited/kimodo on Replicate, uthana/text-to-motion-diffusion-v2 on Replicate and Wan 2.2 through Hugging Face Inference Providers have been retired from FireMotion. Their provider tokens and paid toggles were removed from the runtime configuration. No requests are sent to those providers by the current FireMotion code.
-
-## Legacy Android experiments
-
-The repository retains earlier optional local image/motion prototypes and their third-party runtime notices. They are separate from the current FireMotion studio and are not used by the self-hosted Blender renderer. Review the corresponding upstream licenses before enabling or redistributing those experiments.
