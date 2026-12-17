@@ -16,6 +16,8 @@ MAX_SHOTS = 32
 _ACTIONS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("run", re.compile(r"\b(run|runs|running|sprint|sprints)\b|бежит|побежал|мчится", re.I)),
     ("jump", re.compile(r"\b(jump|jumps|jumping|leap|leaps)\b|прыгает|подпрыг|перепрыг", re.I)),
+    ("fall", re.compile(r"\b(fall|falls|falling|trip|trips|stumble|stumbles)\b|падает|упал|спотывается|оступается", re.I)),
+    ("sneak", re.compile(r"\b(sneak|sneaks|sneaking|tiptoe|tiptoes)\b|крад[её]тся|пробирается тихо|подкрадывается", re.I)),
     ("open", re.compile(r"\b(open|opens|opening|unlock|unlocks)\b|открывает|открыл|открыть|распах", re.I)),
     ("collect", re.compile(r"\b(pick up|collect|collects|take|takes)\b|поднимает|подобрал|берёт|взял|забирает", re.I)),
     ("activate", re.compile(r"\b(activate|activates|press|presses|pull|pulls|switch on)\b|активирует|нажимает|нажал|включает|дёргает рычаг", re.I)),
@@ -159,7 +161,7 @@ def _camera_for_shot(
         return "wide"
     if action in {"run", "walk", "climb"}:
         return "tracking"
-    if action == "jump":
+    if action in {"jump", "fall", "sneak"}:
         return "low"
     if expression == "surprised" or action == "react":
         return "close"
@@ -179,6 +181,8 @@ def _camera_move(action: str, camera: str, speaker: str) -> str:
         return "tracking"
     if action == "jump":
         return "crane_up"
+    if action == "fall":
+        return "orbit"
     if camera in {"close", "over_shoulder"} or speaker:
         return "push_in"
     if camera in {"wide", "crane"}:
@@ -234,6 +238,8 @@ def build_storyboard(script: str, duration_seconds: float) -> dict[str, Any]:
             speakers.append(speaker)
         expression = (
             "surprised" if re.search(r"удив|испуг|шок|surpris|shocked", chunk, re.I)
+            else "worried" if re.search(r"тревож|нервнича|беспоко|страшно|afraid|worried|anxious", chunk, re.I)
+            else "sad" if re.search(r"груст|печал|sad|sorrow", chunk, re.I)
             else "happy" if re.search(r"рад|улыб|сме[её]т|happy|smil|laugh", chunk, re.I)
             else "focused" if re.search(r"сосредоточ|вниматель|ищет|focused|search", chunk, re.I)
             else "neutral"
