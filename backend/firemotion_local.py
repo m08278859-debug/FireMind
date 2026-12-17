@@ -671,7 +671,15 @@ def render_firemotion_to_path(
     try:
         free_bytes = shutil.disk_usage(destination.parent).free
         reserve_bytes = 512 * 1024 * 1024
-        required_bytes = reserve_bytes + (MAX_OUTPUT_BYTES if output_format == "mp4" else 2 * MAX_OUTPUT_BYTES)
+        # Reserve by requested duration instead of demanding the one-hour maximum
+        # for every short clip. The actual output is still capped and validated.
+        estimated_mp4_bytes = min(
+            MAX_OUTPUT_BYTES,
+            int(plan["duration"] * 1_200_000),
+        )
+        required_bytes = reserve_bytes + estimated_mp4_bytes * (
+            1 if output_format == "mp4" else 2
+        )
         if free_bytes < required_bytes:
             raise FireMotionRenderUnavailable("Not enough free server disk space for this FireMotion project")
         with tempfile.TemporaryDirectory(prefix="firemotion-", dir=str(destination.parent)) as directory:
