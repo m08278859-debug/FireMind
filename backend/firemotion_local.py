@@ -902,6 +902,7 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
 # Add a second original character for dialogue-driven two-person scenes.
 # The clone reuses the vetted rig/action, but has its own mesh data, materials and placement.
 cast = cfg.get("cast") or []
+companion_rig = None
 if len(cast) >= 2:
     rig.location.x = -0.86
     source_children = [obj for obj in bpy.context.scene.objects if obj.parent == rig]
