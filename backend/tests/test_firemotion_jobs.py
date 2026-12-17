@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 from unittest.mock import patch
+import time
 
 import firemotion_jobs
 
@@ -38,6 +39,22 @@ class FireMotionJobStoreTests(unittest.TestCase):
             firemotion_jobs.submit_job(
                 "install-hash-1", "Too long", 3601, "mp4", "reservation-2"
             )
+
+    def test_job_deadline_is_thirty_hours_from_queue_submission(self):
+        before = time.time()
+        job = firemotion_jobs.submit_job(
+            "install-hash-deadline",
+            "A friendly animated character waves.",
+            3600,
+            "mp4",
+            "reservation-deadline",
+        )
+        after = time.time()
+        stored = firemotion_jobs.get_job(job["job_id"], "install-hash-deadline")
+        self.assertEqual(firemotion_jobs.MAX_JOB_SECONDS, 30 * 60 * 60)
+        self.assertEqual(job["max_generation_seconds"], 30 * 60 * 60)
+        self.assertGreaterEqual(stored["deadline_at"], before + 30 * 60 * 60)
+        self.assertLessEqual(stored["deadline_at"], after + 30 * 60 * 60)
 
     def test_each_installation_can_have_only_two_active_jobs(self):
         for index in range(2):
