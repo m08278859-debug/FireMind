@@ -45,6 +45,35 @@ jobs:
           test -s "$DEST/index.html"
           test -s "$DEST/dist/bundle.js"
 
+      - name: Set up Android SDK, NDK and CMake
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            ndk;27.2.12479018
+            cmake;3.22.1
+
+      - name: Fetch pinned local diffusion engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          SD_DIR="$GITHUB_WORKSPACE/android/app/src/main/cpp/vendor/stable-diffusion.cpp"
+          mkdir -p "$(dirname "$SD_DIR")"
+          git clone --filter=blob:none --no-checkout https://github.com/leejet/stable-diffusion.cpp.git "$SD_DIR"
+          git -C "$SD_DIR" fetch --depth 1 origin 4e8a6eb8692b53011a12dada3ddef8a5c2cbcef3
+          git -C "$SD_DIR" checkout --detach FETCH_HEAD
+          git -C "$SD_DIR" submodule update --init --depth 1 ggml
+          LICENSE_DIR="$GITHUB_WORKSPACE/android/app/src/main/assets/third_party_licenses"
+          mkdir -p "$LICENSE_DIR"
+          cp "$SD_DIR/LICENSE" "$LICENSE_DIR/stable-diffusion.cpp-MIT-LICENSE.txt"
+          git clone --depth 1 https://github.com/madebyollin/taesd.git /tmp/taesd-license
+          cp /tmp/taesd-license/LICENSE "$LICENSE_DIR/TAESD-MIT-LICENSE.txt"
+          cat > "$LICENSE_DIR/DreamShaper-8-LCM-NOTICE.txt" <<'NOTICE'
+          Optional model: DreamShaper 8 LCM GGUF Q4_0
+          Source: https://huggingface.co/haven-ai-companion/dreamshaper8-lcm-gguf
+          Model license: CreativeML OpenRAIL-M. Read and follow the source model license and use restrictions before downloading or using the weights.
+          Model weights are not bundled in the APK; they are downloaded only after the user starts the download.
+          NOTICE
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:

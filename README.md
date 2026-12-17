@@ -91,3 +91,12 @@ The media prompts are sent to the selected external inference provider. Generate
 The Android app has a separate Animation entry point. Its Blockbench editor bundle is built from its upstream tag v5.2.4 in the Android CI workflow and packaged under android/app/src/main/assets/blockbench/. The Android WebView loads that bundle from the app's local assets origin, so the editor itself does not require a remote editor server at runtime. External web requests from the editor are blocked by the embedded WebView.
 
 Blockbench is distributed as a separate, unmodified GPL-3.0-or-later component. The APK includes its license and build notice; the corresponding upstream source is available at https://github.com/JannisX11/blockbench/tree/v5.2.4. This integration is an editor foundation, not an AI animation generator. Model-generation and motion-generation runtimes are separate future work and must be validated on the target Android device.
+
+
+## On-device Animation Studio image generation
+
+The Animation Studio now includes a local text-to-image pipeline based on the MIT-licensed stable-diffusion.cpp C API. The Android workflow builds its native CPU runtime for arm64 and packages the native libraries in the APK. This image-generation feature does not send prompts or generated images to a server.
+
+The first downloadable model is DreamShaper 8 LCM GGUF Q4_0 (1.63 GB) plus the small TAESD decoder (4.9 MB). The user starts the download over Wi-Fi; weights are stored in the app-specific files folder and are not bundled into the APK. Once downloaded, image generation runs locally and can be used without a network connection. Initial settings are 512×512 and six LCM steps. On a low-power phone, generation can be slow and available memory may limit operation.
+
+This milestone creates still images for character concepts, backgrounds and texture references. It is not yet a video-animation, 2D-frame animation, automatic rigging, 3D-motion or full-film generator. Blockbench remains the integrated 3D editor.

@@ -297,7 +297,7 @@ private fun FireMindScreen() {
                     Text("FIRE 1  •  AI CHAT", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
                 }
                 TextButton(onClick = {
-                    context.startActivity(Intent(context, AnimationActivity::class.java))
+                    context.startActivity(Intent(context, AnimationHubActivity::class.java))
                 }) {
                     Text("АНИМАЦИЯ", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
