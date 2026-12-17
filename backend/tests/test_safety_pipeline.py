@@ -165,6 +165,18 @@ class ApiSafetyGateTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         provider.assert_not_called()
 
+    def test_firemotion_auto_does_not_bypass_visual_output_gate(self):
+        with patch("main.resolve_firemotion_engine", return_value="kimodo-3d"), \
+             patch("main.generate_kimodo_motion") as provider:
+            response = self.client.post(
+                "/v1/animation/generate",
+                headers=HEADERS,
+                json={"model": "firemotion", "prompt": "A person smiles and waves.",
+                      "duration_seconds": 2, "output_format": "glb"},
+            )
+        self.assertEqual(response.status_code, 503)
+        provider.assert_not_called()
+
     def test_universal_model_receives_server_controlled_safety_policy(self):
         captured = {}
 
