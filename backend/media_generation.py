@@ -5,6 +5,8 @@ import io
 import os
 import re
 
+from safety_pipeline import inspect_generation_prompt, visual_output_review_available
+
 DEFAULT_IMAGE_MODEL = "black-forest-labs/FLUX.1-schnell"
 DEFAULT_VIDEO_MODEL = "Wan-AI/Wan2.2-TI2V-5B"
 DEFAULT_PROVIDER = "fal-ai"
@@ -38,9 +40,12 @@ def media_configuration_status() -> dict[str, dict[str, str | bool]]:
 
 
 def blocked_media_prompt_reason(prompt: str) -> str | None:
+    policy = inspect_generation_prompt(prompt, "image")
+    if policy.blocked:
+        return policy.reply
     normalized = " ".join(prompt.split())
     if any(pattern.search(normalized) for pattern in _MEDIA_BLOCK_PATTERNS):
-        return "This prompt is not allowed by FireMind's media safety rules."
+        return "This prompt is not allowed by FireMind media safety rules."
     return None
 
 
@@ -56,6 +61,11 @@ def _client(provider: str):
 
 
 def generate_image(prompt: str) -> bytes:
+    policy = inspect_generation_prompt(prompt, "image")
+    if policy.blocked:
+        raise ValueError(policy.reply)
+    if not visual_output_review_available():
+        raise MediaProviderNotConfigured("Generated images are disabled until independent visual safety review is implemented")
     status = media_configuration_status()["image"]
     if not status["configured"]:
         raise MediaProviderNotConfigured("Image provider is not configured")
@@ -68,6 +78,11 @@ def generate_image(prompt: str) -> bytes:
 
 
 def generate_video(prompt: str) -> bytes:
+    policy = inspect_generation_prompt(prompt, "video")
+    if policy.blocked:
+        raise ValueError(policy.reply)
+    if not visual_output_review_available():
+        raise MediaProviderNotConfigured("Generated videos are disabled until independent visual safety review is implemented")
     status = media_configuration_status()["video"]
     if not status["configured"]:
         raise MediaProviderNotConfigured("Video provider is not configured")
