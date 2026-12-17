@@ -525,6 +525,8 @@ def _run(command: list[str], *, timeout: int) -> subprocess.CompletedProcess[str
         "HOME": os.getenv("HOME", "/tmp"),
         "LANG": "C.UTF-8",
         "OMP_NUM_THREADS": "4",
+        "LIBGL_ALWAYS_SOFTWARE": "1",
+        "EGL_PLATFORM": "surfaceless",
     }
     try:
         return subprocess.run(
