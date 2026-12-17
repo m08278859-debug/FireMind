@@ -165,7 +165,7 @@ private fun FireMotionCloudScreen(
     }
 
     val chosenModel = models.firstOrNull { it.id == selectedModel }
-    val is3d = selectedModel == "kimodo-3d"
+    val is3d = selectedModel == "kimodo-3d" || selectedModel == "uthana-3d"
     val canGenerate = chosenModel?.enabled == true && prompt.isNotBlank() && !generating
 
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF090D16)) {
@@ -187,6 +187,13 @@ private fun FireMotionCloudScreen(
                 selected = selectedModel == "kimodo-3d",
                 enabled = models.any { it.id == "kimodo-3d" && it.enabled },
                 onClick = { selectedModel = "kimodo-3d"; format = "glb"; generated = null }
+            )
+            ModelChoice(
+                title = "Uthana Diffusion • 3D Motion (платная)",
+                subtitle = "Текст → готовый biped-риг • GLB / FBX • Replicate",
+                selected = selectedModel == "uthana-3d",
+                enabled = models.any { it.id == "uthana-3d" && it.enabled },
+                onClick = { selectedModel = "uthana-3d"; format = "glb"; generated = null }
             )
             ModelChoice(
                 title = "Wan 2.2 • Video",
@@ -235,8 +242,9 @@ private fun FireMotionCloudScreen(
             )
 
             if (is3d) {
+                val maxSeconds = if (selectedModel == "uthana-3d") 9f else 10f
                 Text("Длительность: ${String.format(Locale.US, "%.1f", duration)} сек", color = Color.White)
-                Slider(value = duration, onValueChange = { duration = it }, valueRange = 1f..10f, steps = 8)
+                Slider(value = duration.coerceAtMost(maxSeconds), onValueChange = { duration = it }, valueRange = 1f..maxSeconds, steps = if (selectedModel == "uthana-3d") 7 else 8)
                 Text("ФОРМАТ", color = Color(0xFF48D9CB), fontSize = 11.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (format == "glb") {
@@ -244,14 +252,18 @@ private fun FireMotionCloudScreen(
                     } else {
                         OutlinedButton(onClick = { format = "glb" }) { Text("GLB") }
                     }
-                    if (format == "bvh") {
-                        Button(onClick = { format = "bvh" }) { Text("BVH") }
+                    val secondaryFormat = if (selectedModel == "uthana-3d") "fbx" else "bvh"
+                    if (format == secondaryFormat) {
+                        Button(onClick = { format = secondaryFormat }) { Text(secondaryFormat.uppercase(Locale.ROOT)) }
                     } else {
-                        OutlinedButton(onClick = { format = "bvh" }) { Text("BVH") }
+                        OutlinedButton(onClick = { format = secondaryFormat }) { Text(secondaryFormat.uppercase(Locale.ROOT)) }
                     }
                 }
                 Text(
-                    "GLB подходит для импорта в Blender и совместимые редакторы. BVH содержит скелетное движение для Blender и ретаргетинга.",
+                    when (selectedModel) {
+                        "uthana-3d" -> "Uthana создаёт короткий анимированный biped-персонаж. GLB/FBX можно открыть в Blender; потребуется проверка и настройка рига."
+                        else -> "GLB подходит для Blender. BVH содержит скелетное движение для Blender и ретаргетинга."
+                    },
                     color = Color(0xFFADB8CA), fontSize = 11.sp
                 )
             } else {
@@ -460,6 +472,7 @@ private fun requestFireMotionGeneration(
             "glb" -> "model/gltf-binary"
             "bvh" -> "text/plain"
             "mp4" -> "video/mp4"
+            "fbx" -> "application/octet-stream"
             else -> throw IllegalStateException("Формат результата не поддерживается.")
         }
         require(mime == expected) { "Сервер вернул неожиданный MIME-тип." }
