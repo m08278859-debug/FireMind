@@ -214,7 +214,7 @@ Java_com_firemind_app_LocalMotionGenerator_generate(
     const std::string model_path = utf8(env, model_path_value);
     const std::string prompt = utf8(env, prompt_value);
     if (model_path.empty() || prompt.empty()) {
-        throw_state(env, "Не указан файл модели или описание движения.");
+        fail(env, "Не указан файл модели или описание движения.");
         return nullptr;
     }
 
@@ -226,12 +226,12 @@ Java_com_firemind_app_LocalMotionGenerator_generate(
     if (!sm_is_model_valid(model)) {
         const std::string error = motion_last_error("Не удалось загрузить модель движения.");
         sm_unload_model(model);
-        throw_state(env, error);
+        fail(env, error);
         return nullptr;
     }
     if (!model.has_generator || model.joint_count <= 0 || model.joint_count > 64) {
         sm_unload_model(model);
-        throw_state(env, "Файл не содержит совместимый генератор движения.");
+        fail(env, "Файл не содержит совместимый генератор движения.");
         return nullptr;
     }
 
@@ -246,7 +246,7 @@ Java_com_firemind_app_LocalMotionGenerator_generate(
         const std::string error = motion_last_error("Не удалось создать движение.");
         sm_unload_motion(motion);
         sm_unload_model(model);
-        throw_state(env, error);
+        fail(env, error);
         return nullptr;
     }
 
@@ -255,7 +255,7 @@ Java_com_firemind_app_LocalMotionGenerator_generate(
         const std::string error = motion_last_error("Не удалось подготовить BVH-анимацию.");
         sm_unload_motion(motion);
         sm_unload_model(model);
-        throw_state(env, error);
+        fail(env, error);
         return nullptr;
     }
 
@@ -273,7 +273,7 @@ Java_com_firemind_app_LocalMotionGenerator_generate(
         sm_free(bvh);
         sm_unload_motion(motion);
         sm_unload_model(model);
-        throw_state(env, "Слишком большой или некорректный результат движения.");
+        fail(env, "Слишком большой или некорректный результат движения.");
         return nullptr;
     }
 
