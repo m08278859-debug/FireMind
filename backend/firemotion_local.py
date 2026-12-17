@@ -45,7 +45,7 @@ _ACTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 _SCENE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("gaming", re.compile(r"\b(gaming|game|gamer|stream|streamer|esports)\b|игр|геймер|стрим", re.I)),
     ("podcast", re.compile(r"\b(podcast|podcaster|microphone|interview)\b|подкаст|микрофон|интервью", re.I)),
-    ("stage", re.compile(r"\b(stage|concert|spotlight|show)\b|сцен|концерт|софит", re.I)),
+    ("stage", re.compile(r"\b(stage|concert|spotlight|show)\b|концерт|софит|театр", re.I)),
     ("outdoor", re.compile(r"\b(outdoor|park|nature|forest|sunset)\b|улиц|парк|природ|лес|закат", re.I)),
 )
 _TITLE_BY_SCENE = {
@@ -197,13 +197,32 @@ cyan = material("Electric cyan", (0.025, 0.65, 0.9), 0.25, 0.25, 0.35)
 violet = material("Neon violet", (0.34, 0.10, 0.85), 0.2, 0.25, 0.25)
 white = material("Warm white", (0.88, 0.93, 1.0), 0.0, 0.28)
 skin = material("Warm stylized skin", (0.78, 0.43, 0.27), 0.0, 0.52)
-shirt = material("Creator jacket", (0.035, 0.32, 0.52), 0.12, 0.34)
+story_palette_index = int(cfg.get("story_seed", 0)) % 4
+jacket_palette = (
+    (0.035, 0.32, 0.52),
+    (0.18, 0.12, 0.42),
+    (0.12, 0.34, 0.22),
+    (0.46, 0.16, 0.08),
+)
+hair_palette = (
+    (0.035, 0.025, 0.035),
+    (0.10, 0.045, 0.025),
+    (0.055, 0.075, 0.12),
+    (0.16, 0.12, 0.045),
+)
+accent_palette = (
+    (1.0, 0.32, 0.08),
+    (0.10, 0.82, 0.96),
+    (0.65, 0.30, 1.0),
+    (0.35, 0.95, 0.42),
+)
+shirt = material("Creator jacket", jacket_palette[story_palette_index], 0.12, 0.34)
 shirt_dark = material("Jacket trim", (0.018, 0.09, 0.17), 0.1, 0.35)
 pants = material("Dark trousers", (0.055, 0.075, 0.13), 0.0, 0.48)
 shoe = material("Sneakers", (0.03, 0.045, 0.075), 0.12, 0.34)
-hair = material("Hair", (0.035, 0.025, 0.035), 0.0, 0.62)
+hair = material("Hair", hair_palette[story_palette_index], 0.0, 0.62)
 eye = material("Eyes", (0.012, 0.018, 0.025), 0.0, 0.23)
-accent = material("Accent orange", (1.0, 0.32, 0.08), 0.15, 0.3, 0.12)
+accent = material("Accent color", accent_palette[story_palette_index], 0.15, 0.3, 0.12)
 
 def smooth(obj):
     if obj.type == "MESH":
@@ -685,7 +704,7 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
 for animation in bpy.data.actions:
     for fcurve in animation.fcurves:
         for point in fcurve.keyframe_points:
-            point.interpolation = "BEZIER"
+            point.interpolation = "CONSTANT" if fcurve.data_path == "hide_render" else "BEZIER"
 
 scene.frame_set(1)
 bpy.ops.wm.save_as_mainfile(filepath=blend_path)
