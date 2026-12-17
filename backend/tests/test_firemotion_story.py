@@ -69,7 +69,7 @@ Nova активирует компьютер и изучает карту."""
 
     def test_control_panel_alias_is_detected_as_interactable_prop(self):
         board = build_storyboard(
-            "Сцена 1 — лаборатория\\nNova: Активирует панель управления.",
+            "Сцена 1 — лаборатория\nNova: Активирует панель управления.",
             8,
         )
         self.assertIn("control", board["unique_props"])
