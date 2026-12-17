@@ -79,7 +79,7 @@ set_secret_if_placeholder() {
     echo "Missing $key entry in .env.example." >&2
     exit 1
   fi
-  if grep -qE "^$key=(replace|)$" .env; then
+  if grep -qE "^$key=(replace.*|)$" .env; then
     value="$(openssl rand -hex 32)"
     sed -i "s|^$key=.*|$key=$value|" .env
   fi
