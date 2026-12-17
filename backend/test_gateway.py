@@ -223,7 +223,7 @@ class GatewaySecurityTests(unittest.TestCase):
         self.assertEqual(body["firemind"]["category"], "medical")
 
 
-    def test_image_generation_uses_provider_and_consumes_only_image_quota(self):
+    def test_image_generation_fails_closed_without_visual_review(self):
         with (
             patch("main.FIREMIND_API_KEY", VALID_KEY),
             patch("main.FIREMIND_ENV", "development"),
@@ -231,22 +231,17 @@ class GatewaySecurityTests(unittest.TestCase):
                 "image": {"configured": True, "model": "test/image", "provider": "fal-ai"},
                 "video": {"configured": True, "model": "test/video", "provider": "fal-ai"},
             }),
-            patch("main.run_image_generation", return_value=b"PNG-FAKE-IMAGE"),
+            patch("main.run_image_generation") as image_call,
         ):
             response = self.client.post(
                 "/v1/generations/image",
                 headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
                 json={"prompt": "A peaceful mountain landscape at sunrise"},
             )
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(body["type"], "image")
-        self.assertEqual(body["mime_type"], "image/png")
-        self.assertEqual(body["quota"]["used"], 1)
-        self.assertEqual(body["quota"]["remaining"], 58)
-        self.assertEqual(body["storage"], "not_persisted_by_gateway")
+        self.assertEqual(response.status_code, 503)
+        image_call.assert_not_called()
 
-    def test_video_generation_uses_provider_and_consumes_only_video_quota(self):
+    def test_video_generation_fails_closed_without_visual_review(self):
         with (
             patch("main.FIREMIND_API_KEY", VALID_KEY),
             patch("main.FIREMIND_ENV", "development"),
@@ -254,19 +249,15 @@ class GatewaySecurityTests(unittest.TestCase):
                 "image": {"configured": True, "model": "test/image", "provider": "fal-ai"},
                 "video": {"configured": True, "model": "test/video", "provider": "fal-ai"},
             }),
-            patch("main.run_video_generation", return_value=b"FAKE-MP4"),
+            patch("main.run_video_generation") as video_call,
         ):
             response = self.client.post(
                 "/v1/generations/video",
                 headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
                 json={"prompt": "A red balloon floating slowly through a bright blue sky"},
             )
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(body["type"], "video")
-        self.assertEqual(body["mime_type"], "video/mp4")
-        self.assertEqual(body["quota"]["used"], 1)
-        self.assertEqual(body["quota"]["remaining"], 58)
+        self.assertEqual(response.status_code, 503)
+        video_call.assert_not_called()
 
     def test_media_generation_rejects_unsafe_prompt_before_provider_call(self):
         with (
@@ -294,14 +285,15 @@ class GatewaySecurityTests(unittest.TestCase):
                 "image": {"configured": True, "model": "test/image", "provider": "fal-ai"},
                 "video": {"configured": True, "model": "test/video", "provider": "fal-ai"},
             }),
-            patch("main.run_image_generation", side_effect=RuntimeError("provider down")),
+            patch("main.run_image_generation") as image_call,
         ):
             response = self.client.post(
                 "/v1/generations/image",
                 headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
                 json={"prompt": "A simple geometric blue flower"},
             )
-        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.status_code, 503)
+        image_call.assert_not_called()
         with patch("main.FIREMIND_API_KEY", VALID_KEY):
             snapshot = self.client.get(
                 "/v1/usage",
