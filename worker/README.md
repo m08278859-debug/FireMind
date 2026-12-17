@@ -40,6 +40,15 @@ The official Kimodo command automatically obtains its model files on the **worke
 
 The server enrollment token is a shared server-side secret, not a one-time code. The worker receives a separate unique token and saves it locally. Keep both tokens private. To replace a node's identity, run `python worker/firemind_peer.py --re-enroll`; then revoke the old node in the server's P2P administration API. The same enrollment token also authorizes the P2P admin routes, so it must be handled only by the responsible server operator.
 
+## Server-side worker administration
+
+The responsible server operator uses the private `FIREMIND_P2P_ENROLLMENT_TOKEN` to inspect and revoke nodes. Keep it on the server and in the operator's private environment; do not put it in the Android app or share it with ordinary users.
+
+- List registered nodes: `GET /v1/p2p/admin/workers`
+- Revoke a node: `POST /v1/p2p/admin/workers/{worker_id}/revoke`
+
+Both endpoints require the enrollment/admin token as a Bearer token. Revoking a worker invalidates its worker token and returns its active job to the queue (or fails it after repeated attempts). A replaced worker should enroll again and receive a new identity.
+
 ## Privacy and consent
 
 A peer performs inference on the prompt it receives. The peer operator can technically see that prompt while it is being processed. Do not join unknown nodes with private or identifying prompts. Only connect to nodes whose operator and processing location are trusted and disclosed. The v1 coordinator relays prompts and result files; it does not provide end-to-end encryption from the requesting phone through to the worker. HTTPS protects each network connection but does not hide prompts from the coordinator or worker operators.
