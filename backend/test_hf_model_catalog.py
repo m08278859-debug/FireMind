@@ -41,6 +41,9 @@ class FakeAsyncClient:
 class HuggingFaceCatalogTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.catalog = HuggingFaceModelCatalog()
+        self.client_patcher = patch("hf_model_catalog.httpx.AsyncClient", FakeAsyncClient)
+        self.client_patcher.start()
+        self.addCleanup(self.client_patcher.stop)
         FakeAsyncClient.response = FakeResponse({
             "data": [
                 {"id": "Qwen/Qwen2.5-7B-Instruct"},
