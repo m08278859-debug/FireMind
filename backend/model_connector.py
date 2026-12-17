@@ -15,9 +15,6 @@ from urllib.parse import urlsplit
 
 
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
-_ENV_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
-
-
 @dataclass(frozen=True)
 class ModelRoute:
     model_id: str
@@ -25,17 +22,11 @@ class ModelRoute:
     provider: str
     base_url: str
     upstream_model: str
-    api_key_env: str = ""
     health_path: str | None = "/health"
 
     def headers(self) -> dict[str, str]:
-        result = {"Content-Type": "application/json"}
-        if self.api_key_env:
-            token = os.getenv(self.api_key_env, "").strip()
-            if not token:
-                raise RuntimeError("The selected model provider is not configured")
-            result["Authorization"] = f"Bearer {token}"
-        return result
+        # The local llama.cpp worker uses no provider API token.
+        return {"Content-Type": "application/json"}
 
 
 class ModelRegistry:
@@ -81,7 +72,6 @@ class ModelRegistry:
             provider = item.get("provider", "openai-compatible")
             base_url = item.get("base_url")
             upstream_model = item.get("upstream_model", model_id)
-            api_key_env = item.get("api_key_env", "")
             health_path = item.get("health_path", "/health")
 
             if not isinstance(model_id, str) or not _ID_RE.fullmatch(model_id):
@@ -95,8 +85,6 @@ class ModelRegistry:
                 raise ValueError("Only the self-hosted llama.cpp Fire 1 worker is supported; remote inference providers are disabled")
             if not isinstance(upstream_model, str) or not upstream_model.strip() or len(upstream_model) > 200:
                 raise ValueError("Model upstream_model is invalid")
-            if api_key_env not in ("", None):
-                raise ValueError("Provider API keys are disabled; use the local Fire 1 worker")
             if health_path is not None and (
                 not isinstance(health_path, str) or not health_path.startswith("/") or "://" in health_path
             ):
@@ -122,7 +110,6 @@ class ModelRegistry:
                 provider=provider.strip(),
                 base_url=base_url.rstrip("/"),
                 upstream_model=upstream_model.strip(),
-                api_key_env=api_key_env,
                 health_path=health_path,
             ))
 
@@ -148,7 +135,6 @@ class ModelRegistry:
                 "provider": route.provider,
             }
             for route in self._routes.values()
-            if not route.api_key_env or os.getenv(route.api_key_env, "").strip()
         ]
 
 
