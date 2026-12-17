@@ -48,7 +48,7 @@ _PROPS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("door", re.compile(r"\b(door|gate|entrance)\b|двер|ворот|вход", re.I)),
     ("chest", re.compile(r"\b(chest|treasure|crate)\b|сундук|сокровищ|ящик", re.I)),
     ("computer", re.compile(r"\b(computer|terminal|monitor|screen)\b|компьютер|терминал|монитор|экран", re.I)),
-    ("control", re.compile(r"\b(button|lever|switch|console)\b|кнопк|рычаг|переключател|пульт", re.I)),
+    ("control", re.compile(r"\b(button|lever|switch|console|panel)\b|кнопк|рычаг|переключател|пульт|панел", re.I)),
     ("book", re.compile(r"\b(book|diary|note|letter)\b|книг|дневник|записк|письм", re.I)),
     ("vehicle", re.compile(r"\b(rocket|spaceship|vehicle|car)\b|ракета|космическ кораб|машин|транспорт", re.I)),
     ("map", re.compile(r"\b(map|blueprint|plan)\b|карт[аыу]|черт[её]ж|схема", re.I)),
