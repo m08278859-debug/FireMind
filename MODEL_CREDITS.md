@@ -54,3 +54,12 @@ This feature creates still images only. It is not a video model, motion model, 3
 - Follow the upstream Kimodo/NVIDIA Open Model License, Meta Llama 3 and LLM2Vec terms, and the hosting provider's terms. This repository does not redistribute those weights.
 - The model generates skeletal motion data. It does not supply a finished character mesh, production rig retargeting, facial performance, or a finished scene.
 - Provider requests may consume paid credits. The adult project operator must manage provider access and secrets; no provider token is included in this repository.
+
+ 
+## Optional cloud motion model
+
+- Model: `uthana/text-to-motion-diffusion-v2`, official Uthana model hosted on Replicate.
+- Output formats: GLB and FBX; rigged biped motion.
+- No model weights are bundled into or downloaded by Android. The model runs remotely through the server-only Replicate token.
+- It is disabled by default via `FIREMOTION_UTHANA_ENABLED=0`; explicit server-operator enablement is required.
+- The model does not generate facial animation or scene physics. See its current model card for license, terms, and provider pricing before enabling; no weights are redistributed by FireMind.
