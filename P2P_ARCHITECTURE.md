@@ -40,7 +40,8 @@ The coordinator stores the task/result temporarily in its SQLite P2P database. C
 ## Opt-in and security
 
 - `FIREMIND_P2P_ENABLED=0` is the default.
-- Server-only `FIREMIND_P2P_ENROLLMENT_TOKEN` gates worker enrollment.
+- Server-only `FIREMIND_P2P_ENROLLMENT_TOKEN` gates worker enrollment; it is a shared registration secret, not a one-time code.
+- Server-only `FIREMIND_P2P_ADMIN_TOKEN` separately protects worker-list and revocation endpoints. Volunteers must never receive it.
 - Server-only `FIREMIND_P2P_TOKEN_PEPPER` hashes unique worker tokens.
 - Each worker receives a random token once; the worker agent saves it locally with restrictive file permissions where supported.
 - Worker capabilities are allowlisted. v1 only accepts `kimodo-soma-rp-v1.2-bvh`.
