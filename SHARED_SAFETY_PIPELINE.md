@@ -8,12 +8,13 @@ The 45 checks are deterministic regex/heuristic filters. They are not 45 indepen
 
 ## FireMotion constrained-output safety
 
-FireMotion is not a general-purpose prompt-to-anything image or video provider. It accepts a short text brief and maps it to a fixed scene plan:
-- Built-in presets: studio, gaming, podcast, stage and outdoor.
-- Built-in neutral actions: presenting, greeting/waving, walking, dancing, nodding, turning and clapping.
-- Maximum four recognized actions per clip.
-- Fixed original stylized mascot, materials, lights, camera and typography.
-- No image/video/model uploads, no arbitrary 3D assets, no user scripts, no external URLs and no arbitrary user text rendered into the scene.
+FireMotion is not a general-purpose prompt-to-anything image or video provider. It accepts plain-text screenplay input (up to 8000 characters) and maps it to a bounded storyboard of up to 24 shots:
+- Screenplay scene headings, action descriptions and character dialogue are parsed as data; no code is executed.
+- Each shot receives a built-in action, environment, expression, camera framing and duration.
+- Timeline markers switch between per-shot virtual cameras; built-in low-poly set dressing is available for forest, city, lab, village, cave and space.
+- Screened dialogue may be displayed as bounded subtitle captions.
+- Fixed original stylized mascot, materials, lights, set pieces and typography.
+- No image/video/model uploads, no arbitrary 3D assets, no executable user/Blender scripts or external URLs.
 
 The renderer produces the scene itself using Blender. It does not forward prompts to a paid external model provider. A global render lock permits one Blender job at a time; the subprocess has a timeout and uses a restricted environment that does not inherit FireMind API secrets.
 
