@@ -134,7 +134,7 @@ The Android app requires Android 9 (API 28) or later for the native experimental
 
 The shared backend/safety_pipeline.py is used by Fire 1 and FireMotion. All user chat input, client-supplied chat history and Fire 1 text output are checked by the 45 deterministic FM01–FM45 rules plus supplemental age-appropriate restrictions.
 
-FireMotion prompts pass through the same shared checks. Its output path is deliberately constrained to built-in scene assets and fixed neutral actions; it does not accept imported images, videos, arbitrary models, scripts or user-supplied on-screen text. After rendering, ffprobe verifies codec, dimensions, frame rate, duration and file bounds. This restricted generator path is not a general visual moderation model and does not make arbitrary third-party visual files safe.
+FireMotion plain-text screenplays pass through the shared checks before planning. Its output path is deliberately constrained to built-in scene assets and fixed procedural actions; it does not accept imported images, videos, arbitrary models or executable scripts. Validated dialogue lines may appear as bounded subtitle captions. After rendering, ffprobe verifies codec, dimensions, frame rate, duration and file bounds. This restricted generator path is not a general visual moderation model and does not make arbitrary third-party visual files safe.
 
 Standalone image and hosted video generation remain disabled. The production inference gate remains closed pending deployment, privacy and security review. See SHARED_SAFETY_PIPELINE.md.
 
