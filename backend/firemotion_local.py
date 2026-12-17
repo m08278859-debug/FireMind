@@ -1,9 +1,9 @@
 """Free self-hosted FireMotion renderer.
 
 No paid AI providers, API tokens, downloaded model weights, user-supplied media,
-or user-supplied scripts are used. Blender builds a fixed, constrained 3D
-creator-studio scene from a small allowlisted scene plan and renders it locally
-on the FireMind server. This is procedural 3D motion design, not generative AI.
+or executable user scripts are used. Plain-text screenplays are converted into
+a bounded shot list; Blender then renders an original, constrained 3D scene on
+the FireMind server. This remains procedural 3D, not generative video AI.
 """
 from __future__ import annotations
 
@@ -19,8 +19,9 @@ from pathlib import Path
 from typing import Any
 
 from safety_pipeline import inspect_generation_prompt
+from firemotion_story import build_storyboard, MAX_SCRIPT_CHARS
 
-MAX_PROMPT_CHARS = 1600
+MAX_PROMPT_CHARS = MAX_SCRIPT_CHARS
 MAX_OUTPUT_BYTES = 4 * 1024 * 1024 * 1024
 MAX_INLINE_OUTPUT_BYTES = 48 * 1024 * 1024
 MAX_RENDER_WALL_SECONDS = 30 * 60 * 60
@@ -95,15 +96,15 @@ def renderer_status() -> dict[str, Any]:
         "external_inference": False,
         "formats": ["mp4", "project-zip"],
         "note": (
-            "Self-hosted procedural 3D creator scene with an original rigged mascot, "
-            "studio set, lighting, camera movement, and timeline. Not a generative AI model."
+            "Self-hosted procedural 3D story renderer with an original rigged mascot, "
+            "scripted shot cuts, scene dressing, camera framing and dialogue captions. Not a generative AI model."
         ),
     }
 
 
 def build_scene_plan(prompt: str, duration_seconds: float) -> dict[str, Any]:
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > MAX_PROMPT_CHARS:
-        raise ValueError(f"Prompt must contain 1 to {MAX_PROMPT_CHARS} characters")
+        raise ValueError(f"Scenario must contain 1 to {MAX_PROMPT_CHARS} characters")
     try:
         duration = float(duration_seconds)
     except (TypeError, ValueError) as exc:
@@ -115,9 +116,10 @@ def build_scene_plan(prompt: str, duration_seconds: float) -> dict[str, Any]:
     if decision.blocked:
         raise PermissionError(decision.reply)
 
-    # Re-check normalized text for motion/action requests not adequately covered
-    # by keyword filters. No arbitrary prop, image, model, script, or title import.
+    # The user supplies plain screenplay text only. It is parsed into data;
+    # neither Python, Blender code, external assets nor uploaded media are accepted.
     normalized = " ".join(prompt.casefold().split())
+    storyboard = build_storyboard(prompt, duration)
     detected_actions = sorted(
         (
             (match.start(), name)
@@ -134,24 +136,30 @@ def build_scene_plan(prompt: str, duration_seconds: float) -> dict[str, Any]:
         if len(actions) == 4:
             break
     if not actions:
-        actions = ["present"]
+        actions = storyboard["unique_actions"][:4] or ["present"]
     action = actions[0]
     scene = next((name for name, pattern in _SCENE_PATTERNS if pattern.search(normalized)), "studio")
 
     return {
-        "schema": "firemotion.scene.v1",
+        "schema": "firemotion.storyboard.v2",
         "duration": round(duration, 2),
         "fps": FPS,
         "resolution": [WIDTH, HEIGHT],
         "scene": scene,
         "action": action,
         "actions": actions,
-        "title": _ACTION_TITLES[action],
-        "subtitle": _TITLE_BY_SCENE[scene],
+        "title": _ACTION_TITLES.get(action, "THE ADVENTURE"),
+        "subtitle": _TITLE_BY_SCENE.get(scene, "ORIGINAL STORY"),
         "character": "original_stylized_creator_mascot",
         "asset_policy": "built_in_primitives_only",
         "external_assets": False,
         "user_scripts": False,
+        "plain_text_screenplay": True,
+        "story_seed": storyboard["seed"],
+        "shot_count": storyboard["shot_count"],
+        "shots": storyboard["shots"],
+        "unique_environments": storyboard["unique_environments"],
+        "unique_actions": storyboard["unique_actions"],
         "audio": False,
     }
 
@@ -352,6 +360,81 @@ for side, sign in (("L", -1), ("R", 1)):
     sphere("Sneaker " + side, (sign * 0.18, -0.09, 0.10), (0.19, 0.31, 0.105), shoe, "lower_leg." + side)
     sphere("Sneaker trim " + side, (sign * 0.18, -0.30, 0.105), (0.14, 0.045, 0.035), white, "lower_leg." + side)
 
+# Original low-poly story environments built from Blender primitives.
+# These are stage sets, not downloaded assets or imported user models.
+wood = material("Story wood", (0.20, 0.085, 0.035), 0.0, 0.72)
+leaf = material("Story foliage", (0.055, 0.30, 0.12), 0.0, 0.68)
+building = material("Story sandstone", (0.33, 0.39, 0.52), 0.12, 0.55)
+lab_metal = material("Story lab metal", (0.16, 0.34, 0.44), 0.55, 0.28)
+rock = material("Story stone", (0.18, 0.20, 0.25), 0.08, 0.82)
+planet_mat = material("Story planet", (0.10, 0.34, 0.56), 0.22, 0.45)
+roof_mat = material("Story roof", (0.38, 0.10, 0.075), 0.05, 0.65)
+
+def story_box(name, location, scale, mat):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=location)
+    obj = bpy.context.object
+    obj.name = name
+    obj.scale = scale
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    obj.data.materials.append(mat)
+    bevel = obj.modifiers.new("Story set bevel", "BEVEL")
+    bevel.width = 0.08
+    bevel.segments = 2
+    return obj
+
+environment_objects = {
+    "forest": [],
+    "city": [],
+    "lab": [],
+    "village": [],
+    "cave": [],
+    "space": [],
+    "stage": [],
+    "studio": [],
+}
+for index, x in enumerate((-3.9, -2.7, 2.7, 3.9)):
+    trunk = cylinder("Forest tree trunk " + str(index), (x, 1.55, 1.1), 0.18, 2.2, wood, 0.025)
+    crown = sphere("Forest tree crown " + str(index), (x, 1.55, 2.25), (0.72, 0.62, 0.82), leaf)
+    environment_objects["forest"].extend((trunk, crown))
+for index, x in enumerate((-4.0, -2.7, 2.7, 4.0)):
+    block = story_box("City building " + str(index), (x, 2.0, 1.6), (0.95, 0.8, 3.2 + (index % 2) * 1.2), building)
+    environment_objects["city"].append(block)
+for index, x in enumerate((-3.5, -2.3, 2.3, 3.5)):
+    pillar = cylinder("Laboratory column " + str(index), (x, 1.8, 1.7), 0.16, 3.4, lab_metal, 0.025)
+    environment_objects["lab"].append(pillar)
+    ring = cylinder("Laboratory ring " + str(index), (x, 1.8, 1.7), 0.36, 0.055, cyan, 0.01)
+    ring.rotation_euler[0] = math.radians(90)
+    environment_objects["lab"].append(ring)
+for index, x in enumerate((-3.2, 3.2)):
+    house = story_box("Village house " + str(index), (x, 2.0, 0.95), (1.45, 1.1, 1.9), wood)
+    bpy.ops.mesh.primitive_cone_add(vertices=4, radius1=1.05, radius2=0.0, depth=1.1, location=(x, 2.0, 2.35))
+    roof = bpy.context.object
+    roof.name = "Village roof " + str(index)
+    roof.data.materials.append(roof_mat)
+    environment_objects["village"].extend((house, roof))
+for index, x in enumerate((-3.6, -2.4, 2.4, 3.6)):
+    boulder = sphere("Cave boulder " + str(index), (x, 1.6, 0.85 + (index % 2) * 0.5),
+                     (0.75, 0.8, 0.75 + (index % 2) * 0.3), rock)
+    environment_objects["cave"].append(boulder)
+bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=32, radius=1, location=(3.3, 2.0, 2.0))
+planet = bpy.context.object
+planet.name = "Space planet"
+planet.scale = (1.1, 0.35, 1.1)
+planet.data.materials.append(planet_mat)
+environment_objects["space"].append(planet)
+bpy.ops.mesh.primitive_torus_add(major_radius=1.45, minor_radius=0.035, major_segments=64, minor_segments=12,
+                                location=(3.3, 2.0, 2.0), rotation=(math.radians(76), 0, 0))
+planet_ring = bpy.context.object
+planet_ring.name = "Space planet ring"
+planet_ring.data.materials.append(cyan)
+environment_objects["space"].append(planet_ring)
+
+# Sets begin hidden; the timeline switches only the environment selected by a beat.
+for prop_group in environment_objects.values():
+    for prop in prop_group:
+        prop.hide_render = True
+        prop.keyframe_insert(data_path="hide_render", frame=0)
+
 # Small jacket emblem and glowing chest stripe.
 sphere("Jacket badge", (0.22, -0.285, 1.42), (0.09, 0.025, 0.09), accent, "spine", 20, 12)
 sphere("Jacket seam", (0, -0.294, 1.12), (0.29, 0.015, 0.018), cyan, "spine", 24, 12)
@@ -379,20 +462,10 @@ area_light("Fill • cyan", (-4.2, -1.5, 2.8), 800, (0.05, 0.65, 1.0), 3.5, (0, 
 area_light("Rim • violet", (3.4, 1.3, 3.7), 1250, (0.40, 0.16, 1.0), 3.0, (0, 0, 1.3))
 area_light("Front • warm", (1.5, -4.0, 2.1), 300, (1.0, 0.62, 0.38), 2.3, (0, 0, 1.5))
 
-# Camera with a gentle push-in and a subtle lateral drift.
-bpy.ops.object.empty_add(type="PLAIN_AXES", location=(0, 0, 1.56))
+# Shared framing target. Every screenplay beat gets its own virtual camera.
+bpy.ops.object.empty_add(type="PLAIN_AXES", location=(0, 0, 1.48))
 target = bpy.context.object
-target.name = "Camera focus"
-bpy.ops.object.camera_add(location=(0, -8.3, 2.8))
-camera = bpy.context.object
-camera.name = "Creator camera"
-camera.data.lens = 47
-camera.rotation_euler = (Vector(target.location) - camera.location).to_track_quat("-Z", "Y").to_euler()
-track = camera.constraints.new(type="TRACK_TO")
-track.target = target
-track.track_axis = "TRACK_NEGATIVE_Z"
-track.up_axis = "UP_Y"
-bpy.context.scene.camera = camera
+target.name = "Screenplay camera focus"
 
 # Scene setup: 24 fps, 720p, Eevee. Render time is bounded by the API worker.
 scene = bpy.context.scene
@@ -440,7 +513,72 @@ composite = nodes.new("CompositorNodeComposite")
 scene.node_tree.links.new(render_layers.outputs["Image"], glare.inputs["Image"])
 scene.node_tree.links.new(glare.outputs["Image"], composite.inputs["Image"])
 
-# Animation is fully deterministic and limited to neutral creator gestures.
+# Cinematic shot list: marker-driven camera cuts, controlled dolly moves,
+# scene dressing changes and authored dialogue captions.
+shots = cfg.get("shots") or [{
+    "index": 1, "start_seconds": 0.0, "end_seconds": duration,
+    "duration_seconds": duration, "action": cfg.get("action", "present"),
+    "environment": "studio", "camera": "medium", "expression": "neutral", "caption": ""
+}]
+camera_presets = {
+    "wide": ((0.0, -8.8, 3.0), 42.0),
+    "medium": ((0.0, -7.0, 2.55), 52.0),
+    "close": ((0.0, -4.8, 2.12), 70.0),
+    "tracking": ((-3.8, -6.4, 2.65), 48.0),
+    "low": ((0.0, -7.5, 1.0), 52.0),
+    "side": ((-5.3, -5.8, 2.55), 50.0),
+    "overhead": ((0.0, -5.0, 6.4), 46.0),
+}
+for shot in shots:
+    start_frame = max(1, int(round(float(shot["start_seconds"]) * FPS)) + 1)
+    end_frame = min(scene.frame_end, max(start_frame, int(round(float(shot["end_seconds"]) * FPS))))
+    camera_location, lens = camera_presets.get(shot.get("camera", "medium"), camera_presets["medium"])
+    bpy.ops.object.camera_add(location=camera_location)
+    shot_camera = bpy.context.object
+    shot_camera.name = "Shot %02d camera %s" % (shot.get("index", 1), shot.get("camera", "medium"))
+    shot_camera.data.lens = lens
+    shot_camera.rotation_euler = (Vector(target.location) - shot_camera.location).to_track_quat("-Z", "Y").to_euler()
+    track = shot_camera.constraints.new(type="TRACK_TO")
+    track.target = target
+    track.track_axis = "TRACK_NEGATIVE_Z"
+    track.up_axis = "UP_Y"
+    shot_camera.keyframe_insert(data_path="location", frame=start_frame)
+    shot_camera.location = (
+        camera_location[0] * 0.97,
+        camera_location[1] + 0.28,
+        camera_location[2] + 0.06,
+    )
+    shot_camera.keyframe_insert(data_path="location", frame=end_frame)
+    marker = scene.timeline_markers.new("SHOT_%02d_%s" % (shot.get("index", 1), shot.get("camera", "medium")),
+                                        frame=start_frame)
+    marker.camera = shot_camera
+    if shot is shots[0]:
+        scene.camera = shot_camera
+
+    environment = shot.get("environment", "studio")
+    for env_name, props in environment_objects.items():
+        for prop in props:
+            prop.hide_render = env_name != environment
+            prop.keyframe_insert(data_path="hide_render", frame=start_frame)
+
+    caption = str(shot.get("caption", "")).strip()
+    if caption:
+        caption_obj = text_object("Dialogue subtitle %02d" % shot.get("index", 1),
+                                  caption, (0.0, -0.62, 0.28), 0.15, white)
+        caption_obj.data.align_y = "CENTER"
+        caption_obj.hide_render = True
+        caption_obj.keyframe_insert(data_path="hide_render", frame=max(0, start_frame - 1))
+        caption_obj.hide_render = False
+        caption_obj.keyframe_insert(data_path="hide_render", frame=start_frame)
+        if end_frame < scene.frame_end:
+            caption_obj.hide_render = True
+            caption_obj.keyframe_insert(data_path="hide_render", frame=end_frame + 1)
+        if caption_obj.animation_data and caption_obj.animation_data.action:
+            for curve in caption_obj.animation_data.action.fcurves:
+                for point in curve.keyframe_points:
+                    point.interpolation = "CONSTANT"
+
+# Animation follows each screenplay beat, not one global repeated gesture.
 root = rig.pose.bones["root"]
 spine = rig.pose.bones["spine"]
 head = rig.pose.bones["head"]
@@ -454,33 +592,36 @@ for pose_bone in (root, spine, head, arm_l, arm_r, fore_l, fore_r, leg_l, leg_r)
     pose_bone.rotation_mode = "XYZ"
 
 duration = cfg["duration"]
-actions = cfg.get("actions") or [cfg["action"]]
-segment_duration = duration / len(actions)
+shot_index = 0
 for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
     time = (frame - 1) / scene.render.fps
-    action_index = min(int(time / segment_duration), len(actions) - 1)
-    action = actions[action_index]
-    segment_time = max(0.0, time - action_index * segment_duration)
-    # Keep natural gesture cadence even when the final project is very long.
-    # Actions occupy ordered story segments, but their motion loops stay seconds long.
+    while shot_index + 1 < len(shots) and time >= float(shots[shot_index]["end_seconds"]):
+        shot_index += 1
+    shot = shots[shot_index]
+    action = shot.get("action", "present")
+    segment_time = max(0.0, time - float(shot["start_seconds"]))
+    segment_duration = max(0.1, float(shot["duration_seconds"]))
     cycle_seconds = {
-        "wave": 3.2, "walk": 1.4, "dance": 2.4, "present": 3.0,
-        "nod": 2.0, "turn": 4.0, "clap": 1.4,
+        "wave": 3.2, "walk": 1.4, "run": 0.9, "jump": 1.25,
+        "dance": 2.4, "present": 3.0, "nod": 2.0, "turn": 4.0,
+        "clap": 1.4, "point": 2.2, "react": 1.8, "look": 2.6,
     }.get(action, 3.0)
     phase = (segment_time / cycle_seconds) * math.tau
     bounce = 0.035 * math.sin(phase * 2.0)
+    if action == "jump":
+        bounce += 0.42 * max(0.0, math.sin(phase))
     root.location = (0, 0, bounce)
     spine.rotation_euler = (0.025 * math.sin(phase), 0, 0.035 * math.sin(phase))
     head.rotation_euler = (0.025 * math.sin(phase * 1.3), 0, 0.025 * math.sin(phase * 0.7))
 
     wave_envelope = max(0.0, min(1.0, segment_time / 0.25, (segment_duration - segment_time) / 0.25))
-    walk = 0.28 * math.sin(phase * 2.0)
+    walk = (0.52 if action == "run" else 0.28) * math.sin(phase * 2.0)
     arm_l.rotation_euler = (0.04 * math.sin(phase), 0, 0.02)
     arm_r.rotation_euler = (0.04 * math.sin(phase), 0, 0.02)
     fore_l.rotation_euler = (0, 0, 0.0)
     fore_r.rotation_euler = (0, 0, 0.0)
-    leg_l.rotation_euler = (walk if action in ("walk", "dance") else 0.025 * math.sin(phase), 0, 0)
-    leg_r.rotation_euler = (-walk if action in ("walk", "dance") else -0.025 * math.sin(phase), 0, 0)
+    leg_l.rotation_euler = (walk if action in ("walk", "run", "dance") else 0.025 * math.sin(phase), 0, 0)
+    leg_r.rotation_euler = (-walk if action in ("walk", "run", "dance") else -0.025 * math.sin(phase), 0, 0)
 
     if action == "wave":
         arm_r.rotation_euler = (0.0, -0.45 - 0.25 * math.sin(phase * 3.0) * wave_envelope, -0.18)
@@ -506,32 +647,39 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
         arm_r.rotation_euler = (0.0, -0.22, -0.12 * math.sin(phase))
         fore_l.rotation_euler = (0.0, 0, -0.35 - 0.18 * abs(math.sin(phase * 2)))
         fore_r.rotation_euler = (0.0, 0, 0.35 + 0.18 * abs(math.sin(phase * 2)))
-    # Procedural facial performance: periodic blinks plus speaking-like mouth motion.
+    elif action == "jump":
+        arm_l.rotation_euler = (0.0, -0.48, 0.18)
+        arm_r.rotation_euler = (0.0, -0.48, -0.18)
+    elif action == "point":
+        arm_r.rotation_euler = (0.0, -0.32, -0.18)
+        fore_r.rotation_euler = (0.0, 0.0, 0.72 + 0.08 * math.sin(phase))
+    elif action == "react":
+        arm_l.rotation_euler = (0.0, -0.52, 0.42)
+        arm_r.rotation_euler = (0.0, -0.52, -0.42)
+        head.rotation_euler = (0.16 * math.sin(phase), 0, 0.10 * math.sin(phase * 1.2))
+    elif action == "look":
+        head.rotation_euler = (0.04 * math.sin(phase), 0, 0.50 * math.sin(phase))
+    # Procedural facial performance: periodic blinks plus shot-specific expression.
     blink_period = FPS * 3
     blink_phase = frame % blink_period
     blink_envelope = max(0.0, 1.0 - abs(blink_phase - FPS * 1.5) / 2.0)
+    expression = shot.get("expression", "neutral")
     for eye_obj in eye_objects:
-        eye_obj.scale.z = max(0.10, 1.0 - 0.90 * blink_envelope)
+        expression_scale = 1.22 if expression == "surprised" else (1.08 if expression == "happy" else 1.0)
+        eye_obj.scale.z = expression_scale * max(0.10, 1.0 - 0.90 * blink_envelope)
         eye_obj.keyframe_insert(data_path="scale", frame=frame)
-    if action in ("present", "nod"):
-        mouth.scale.z = 0.25 + 1.05 * (0.5 + 0.5 * math.sin(phase * 5.0))
+    if shot.get("caption") or action in ("present", "nod"):
+        mouth.scale.z = (1.35 if expression == "surprised" else 1.0) * (
+            0.25 + 1.05 * (0.5 + 0.5 * math.sin(phase * 5.0))
+        )
     else:
-        mouth.scale.z = 0.30 + 0.05 * math.sin(phase * 2.0)
+        mouth.scale.z = (1.35 if expression == "surprised" else 0.30) + 0.05 * math.sin(phase * 2.0)
     mouth.keyframe_insert(data_path="scale", frame=frame)
 
     for pose_bone in (root, spine, head, arm_l, arm_r, fore_l, fore_r, leg_l, leg_r):
         pose_bone.keyframe_insert(data_path="location" if pose_bone.name == "root" else "rotation_euler", frame=frame)
 
-# Camera moves across the clip; the target remains the visual centre.
-camera.location = (0, -8.3, 2.8)
-camera.keyframe_insert(data_path="location", frame=1)
-camera.location = (0.28, -7.7, 2.68)
-camera.keyframe_insert(data_path="location", frame=scene.frame_end)
-camera.data.lens = 47
-camera.data.keyframe_insert(data_path="lens", frame=1)
-camera.data.lens = 51
-camera.data.keyframe_insert(data_path="lens", frame=scene.frame_end)
-
+# Every shot camera has its own restrained push-in; marker cameras perform the cuts.
 # Smooth interpolation for camera and body channels.
 for animation in bpy.data.actions:
     for fcurve in animation.fcurves:
@@ -614,17 +762,21 @@ def _make_project_bundle(mp4_path: Path, blend_path: Path, plan: dict[str, Any],
         "plan": plan,
         "shots": [
             {
-                "time": [round(index * plan["duration"] / len(plan["actions"]), 2),
-                         round((index + 1) * plan["duration"] / len(plan["actions"]), 2)],
-                "action": action,
-                "purpose": "animated creator gesture in the same continuous scene",
+                "index": shot["index"],
+                "time": [shot["start_seconds"], shot["end_seconds"]],
+                "action": shot["action"],
+                "environment": shot["environment"],
+                "camera": shot["camera"],
+                "expression": shot["expression"],
+                "caption": shot["caption"],
             }
-            for index, action in enumerate(plan["actions"])
+            for shot in plan.get("shots", [])
         ],
         "limitations": [
             "Procedural 3D mascot animation, not neural text-to-video.",
-            "Only fixed built-in assets and neutral actions are used.",
-            "No speech, soundtrack, uploaded images, real-person likenesses, or arbitrary scripts.",
+            "Only fixed built-in assets, procedural actions and generated shot cameras are used.",
+            "Dialogue is displayed as captions only; no speech synthesis or soundtrack is included.",
+            "No uploaded images, real-person likenesses or executable user scripts are accepted.",
             "Open the included .blend file in Blender to edit the scene and timeline.",
         ],
     }
