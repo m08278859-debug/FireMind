@@ -141,22 +141,19 @@ private fun FireMotionCloudScreen(
             status = "Сначала настрой HTTPS-адрес сервера FireMind в настройках главного экрана."
         } else {
             loadingModels = true
-            status = "Проверяю доступные облачные модели…"
+            status = "Проверяю добровольные P2P-узлы…"
             try {
-                models = withContext(Dispatchers.IO) {
+                val catalog = withContext(Dispatchers.IO) {
                     requestFireMotionModels(endpoint, apiKey, installId)
                 }
-                if (models.none { it.id == selectedModel && it.enabled }) {
-                    selectedModel = models.firstOrNull { it.enabled }?.id ?: models.firstOrNull()?.id.orEmpty()
-                    format = when (selectedModel) {
-                        "wan-video" -> "mp4"
-                        else -> "glb"
-                    }
-                }
+                models = catalog.first
+                networkSummary = catalog.second
+                selectedModel = models.firstOrNull { it.enabled }?.id ?: "kimodo-3d"
+                format = "bvh"
                 status = if (models.any { it.enabled }) {
-                    "Каталог загружен. Модели работают на удалённых серверах; веса на телефон не скачиваются."
+                    "Найден совместимый P2P-узел. Модель работает на компьютере участника сети."
                 } else {
-                    "Каталог доступен, но облачные провайдеры или серверный допуск пока не настроены."
+                    "Совместимых P2P-узлов пока нет. Для генерации должен работать доверенный Kimodo worker."
                 }
             } catch (error: Exception) {
                 status = "Не удалось получить каталог: " + (error.message ?: "проверь сервер")
@@ -167,7 +164,6 @@ private fun FireMotionCloudScreen(
     }
 
     val chosenModel = models.firstOrNull { it.id == selectedModel }
-    val is3d = selectedModel == "kimodo-3d" || selectedModel == "uthana-3d"
     val canGenerate = chosenModel?.enabled == true && prompt.isNotBlank() && !generating
 
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF090D16)) {
@@ -184,25 +180,11 @@ private fun FireMotionCloudScreen(
 
             Text("МОДЕЛИ", color = Color(0xFF48D9CB), fontSize = 11.sp)
             ModelChoice(
-                title = "Kimodo • 3D Motion",
-                subtitle = "Текст → анимированный 3D-скелет • GLB / BVH • Replicate",
+                title = "Kimodo v1.2 • P2P 3D Motion",
+                subtitle = "Текст → BVH-скелет • NVIDIA Kimodo • обработка на узлах сети",
                 selected = selectedModel == "kimodo-3d",
                 enabled = models.any { it.id == "kimodo-3d" && it.enabled },
-                onClick = { selectedModel = "kimodo-3d"; format = "glb"; generated = null }
-            )
-            ModelChoice(
-                title = "Uthana Diffusion • 3D Motion (платная)",
-                subtitle = "Текст → готовый biped-риг • GLB / FBX • Replicate",
-                selected = selectedModel == "uthana-3d",
-                enabled = models.any { it.id == "uthana-3d" && it.enabled },
-                onClick = { selectedModel = "uthana-3d"; format = "glb"; duration = duration.coerceAtMost(9f); generated = null }
-            )
-            ModelChoice(
-                title = "Wan 2.2 • Video",
-                subtitle = "Текст → видеоклип MP4 • Hugging Face Inference Providers",
-                selected = selectedModel == "wan-video",
-                enabled = models.any { it.id == "wan-video" && it.enabled },
-                onClick = { selectedModel = "wan-video"; format = "mp4"; generated = null }
+                onClick = { selectedModel = "kimodo-3d"; format = "bvh"; generated = null }
             )
             if (loadingModels) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -215,18 +197,21 @@ private fun FireMotionCloudScreen(
                     scope.launch {
                         loadingModels = true
                         try {
-                            models = withContext(Dispatchers.IO) {
+                            val catalog = withContext(Dispatchers.IO) {
                                 requestFireMotionModels(endpoint, apiKey, installId)
                             }
-                            status = "Каталог обновлён."
+                            models = catalog.first
+                            networkSummary = catalog.second
+                            status = if (models.any { it.enabled }) "P2P-узел доступен." else "Ожидается совместимый P2P-узел."
                         } catch (error: Exception) {
                             status = "Ошибка каталога: " + (error.message ?: "неизвестная ошибка")
                         } finally {
                             loadingModels = false
                         }
                     }
-                }) { Text("Обновить модели", color = Color(0xFF8A6CFF)) }
+                }) { Text("Обновить P2P-узлы", color = Color(0xFF8A6CFF)) }
             }
+            Text(networkSummary, color = Color(0xFFADB8CA), fontSize = 11.sp)
 
             Spacer(Modifier.height(2.dp))
             Text("ОПИСАНИЕ АНИМАЦИИ", color = Color(0xFF48D9CB), fontSize = 11.sp)
@@ -243,42 +228,19 @@ private fun FireMotionCloudScreen(
                 color = Color(0xFFADB8CA), fontSize = 11.sp
             )
 
-            if (is3d) {
-                val maxSeconds = if (selectedModel == "uthana-3d") 9f else 10f
-                Text("Длительность: ${String.format(Locale.US, "%.1f", duration)} сек", color = Color.White)
-                Slider(value = duration.coerceAtMost(maxSeconds), onValueChange = { duration = it }, valueRange = 1f..maxSeconds, steps = if (selectedModel == "uthana-3d") 7 else 8)
-                Text("ФОРМАТ", color = Color(0xFF48D9CB), fontSize = 11.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (format == "glb") {
-                        Button(onClick = { format = "glb" }) { Text("GLB") }
-                    } else {
-                        OutlinedButton(onClick = { format = "glb" }) { Text("GLB") }
-                    }
-                    val secondaryFormat = if (selectedModel == "uthana-3d") "fbx" else "bvh"
-                    if (format == secondaryFormat) {
-                        Button(onClick = { format = secondaryFormat }) { Text(secondaryFormat.uppercase(Locale.ROOT)) }
-                    } else {
-                        OutlinedButton(onClick = { format = secondaryFormat }) { Text(secondaryFormat.uppercase(Locale.ROOT)) }
-                    }
-                }
-                Text(
-                    when (selectedModel) {
-                        "uthana-3d" -> "Uthana создаёт короткий анимированный biped-персонаж. GLB/FBX можно открыть в Blender; потребуется проверка и настройка рига."
-                        else -> "GLB подходит для Blender. BVH содержит скелетное движение для Blender и ретаргетинга."
-                    },
-                    color = Color(0xFFADB8CA), fontSize = 11.sp
-                )
-            } else {
-                Text("Длительность клипа: ${String.format(Locale.US, "%.1f", duration)} сек", color = Color.White)
-                Slider(value = duration, onValueChange = { duration = it }, valueRange = 1f..10f, steps = 8)
-                Text("Выход: MP4-видео. Это ролик, а не редактируемая 3D-сцена.", color = Color(0xFFADB8CA), fontSize = 11.sp)
-            }
+            Text("Длительность: " + String.format(Locale.US, "%.1f", duration) + " сек", color = Color.White)
+            Slider(value = duration, onValueChange = { duration = it }, valueRange = 1f..10f, steps = 8)
+            Text("Формат результата: BVH", color = Color(0xFF48D9CB), fontSize = 12.sp)
+            Text(
+                "BVH содержит скелетное движение. Его можно импортировать в Blender; перенос на собственный персонаж требует подходящего рига и настройки retargeting.",
+                color = Color(0xFFADB8CA), fontSize = 11.sp
+            )
 
             Button(
                 onClick = {
                     generating = true
                     generated = null
-                    status = "Отправляю задание в облако…"
+                    status = "Отправляю задание добровольным P2P-узлам…"
                     scope.launch {
                         try {
                             val result = withContext(Dispatchers.IO) {
@@ -288,12 +250,12 @@ private fun FireMotionCloudScreen(
                                     installId = installId,
                                     model = selectedModel,
                                     prompt = prompt.trim(),
-                                    durationSeconds = duration.coerceAtMost(if (selectedModel == "uthana-3d") 9f else 10f),
-                                    outputFormat = if (is3d) format else "mp4"
+                                    durationSeconds = duration.coerceAtMost(10f),
+                                    outputFormat = "bvh"
                                 )
                             }
                             generated = result
-                            status = "Готово: ${result.fileName}. Модель: ${result.model}."
+                            status = "Готово: " + result.fileName + ". Модель: " + result.model + "."
                         } catch (error: Exception) {
                             status = "Не удалось создать файл: " + (error.message ?: "провайдер недоступен")
                         } finally {
@@ -307,7 +269,7 @@ private fun FireMotionCloudScreen(
                 if (generating) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator()
-                        Text("Генерирую в облаке…")
+                        Text("P2P-узел создаёт анимацию…")
                     }
                 } else {
                     Text("Создать в FireMotion")
@@ -316,23 +278,18 @@ private fun FireMotionCloudScreen(
 
             generated?.let { result ->
                 Text("РЕЗУЛЬТАТ", color = Color(0xFF48D9CB), fontSize = 11.sp)
-                Text("${result.fileName} · ${result.format.uppercase(Locale.ROOT)}", color = Color.White)
+                Text(result.fileName + " · " + result.format.uppercase(Locale.ROOT), color = Color.White)
                 Button(onClick = { onSave(result) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Сохранить файл на устройство")
+                    Text("Сохранить BVH для Blender")
                 }
-                if (result.format == "glb") {
-                    OutlinedButton(onClick = onOpenBlockbench, modifier = Modifier.fillMaxWidth()) {
-                        Text("Открыть Blockbench для дальнейшего редактирования")
-                    }
-                    Text(
-                        "Для сложного риггинга и финального рендера открой GLB/BVH в Blender на компьютере. Сгенерированное движение может потребовать ретаргетинга и ручной правки.",
-                        color = Color(0xFFADB8CA), fontSize = 11.sp
-                    )
-                }
+                Text(
+                    "Импортируй BVH в Blender. Для анимации собственного персонажа потребуется retargeting. Blockbench остаётся редактором моделей, но прямой импорт BVH пока не поддерживается.",
+                    color = Color(0xFFADB8CA), fontSize = 11.sp
+                )
             }
 
             Text(
-                "Важно: Kimodo создаёт скелетное движение, а не готового детализированного героя или целый фильм. Прямой экспорт в Source Filmmaker пока не подключён. Профессиональный результат требует проверки рига, тайминга, контактов и доработки аниматором.",
+                "Важно: Kimodo создаёт скелетное движение, а не готового героя или целый фильм. Мимика, физика сцены, автоматический перенос на любой персонаж и экспорт в Source Filmmaker пока не реализованы.",
                 color = Color(0xFFADB8CA), fontSize = 11.sp
             )
         }
