@@ -4,7 +4,7 @@ This is an opt-in compute node. It runs the official NVIDIA Kimodo model on the 
 
 ## What this node does
 
-- Joins FireMind using a one-time server enrollment token.
+- Joins FireMind using a server enrollment token (shared with the server operator).
 - Receives a single fixed task type: Kimodo-SOMA-RP-v1.2 text-to-motion, exported as BVH.
 - Executes the local `kimodo_gen` CLI with a fixed argument list and `shell=False`; it never runs commands supplied by other peers.
 - Renews its job lease while inference is running.
@@ -13,10 +13,10 @@ This is an opt-in compute node. It runs the official NVIDIA Kimodo model on the 
 
 ## Requirements
 
-- A computer that can run NVIDIA's official Kimodo environment. NVIDIA's current README says full local GPU generation uses about 17 GB VRAM; setting `TEXT_ENCODER_DEVICE=cpu` reduces text-encoder VRAM use, but it does not make the entire model lightweight. See the [official Kimodo documentation](https://github.com/nv-tlabs/kimodo).
+- A computer that can run NVIDIA's official Kimodo environment. NVIDIA's current documentation says full local GPU generation uses about 17 GB VRAM; setting `TEXT_ENCODER_DEVICE=cpu` reduces text-encoder VRAM use, but it does not make the entire model lightweight. FireMind v1 uses 150 diffusion steps for a higher-quality starting clip, which increases processing time. See the [official Kimodo documentation](https://github.com/nv-tlabs/kimodo).
 - The Kimodo environment and the `kimodo_gen` command installed locally.
 - Python 3.10+ and the package in `requirements.txt`.
-- A trusted HTTPS FireMind API endpoint and a one-time enrollment token from the server operator.
+- A trusted HTTPS FireMind API endpoint and a private enrollment token supplied by the server operator.
 
 The official Kimodo command automatically obtains its model files on the **worker machine** the first time generation is requested. That download does not happen on the Android phone. A volunteer worker should check the model's license, data policy, disk use, and GPU requirements before joining.
 
@@ -30,7 +30,7 @@ The official Kimodo command automatically obtains its model files on the **worke
 3. Set the server details in the worker's environment:
 
    - `FIREMIND_API_URL`: HTTPS URL of the FireMind API.
-   - `FIREMIND_P2P_ENROLLMENT_TOKEN`: one-time enrollment secret supplied by the adult server operator.
+   - `FIREMIND_P2P_ENROLLMENT_TOKEN`: private server enrollment/admin secret supplied by the responsible server operator.
    - Optional `FIREMIND_KIMODO_CLI`: path to the `kimodo_gen` executable.
    - Optional `FIREMIND_P2P_WORKER_NAME`: display name for this node.
 
@@ -38,7 +38,7 @@ The official Kimodo command automatically obtains its model files on the **worke
 
    `python worker/firemind_peer.py`
 
-The enrollment token is only used for the initial registration. The worker receives a unique token and saves it locally. Keep both tokens private. To replace a node's identity, run `python worker/firemind_peer.py --re-enroll`; the previous token should then be revoked by the server operator.
+The server enrollment token is a shared server-side secret, not a one-time code. The worker receives a separate unique token and saves it locally. Keep both tokens private. To replace a node's identity, run `python worker/firemind_peer.py --re-enroll`; then revoke the old node in the server's P2P administration API. The same enrollment token also authorizes the P2P admin routes, so it must be handled only by the responsible server operator.
 
 ## Privacy and consent
 
