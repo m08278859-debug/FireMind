@@ -44,7 +44,7 @@ services:
       LLAMA_SERVER_URL: http://llama:8080
       FIREMIND_API_KEY: ${FIREMIND_API_KEY:?Set a unique FIREMIND_API_KEY in .env before starting}
       FIREMIND_ALLOWED_ORIGINS: ${FIREMIND_ALLOWED_ORIGINS:-}
-      FIREMIND_ENV: ${FIREMIND_ENV:-development}
+      FIREMIND_ENV: ${FIREMIND_ENV:-production}
     ports:
       # Host reverse proxy must terminate HTTPS. Never expose this port publicly.
       - "127.0.0.1:8000:8000"
