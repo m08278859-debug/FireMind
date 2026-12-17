@@ -129,7 +129,7 @@ private fun FireMotionCloudScreen(
     onOpenBlockbench: () -> Unit
 ) {
     var models by remember { mutableStateOf(emptyList<FireMotionModel>()) }
-    var selectedModel by remember { mutableStateOf("kimodo-3d") }
+    var selectedModel by remember { mutableStateOf("firemotion") }
     var prompt by remember { mutableStateOf("A person walks forward naturally, slows down, turns to the side, and waves with one hand.") }
     var duration by remember { mutableFloatStateOf(4f) }
     var format by remember { mutableStateOf("glb") }
@@ -149,17 +149,21 @@ private fun FireMotionCloudScreen(
                 models = withContext(Dispatchers.IO) {
                     requestFireMotionModels(endpoint, apiKey, installId)
                 }
-                if (models.none { it.id == selectedModel && it.enabled }) {
-                    selectedModel = models.firstOrNull { it.enabled }?.id ?: models.firstOrNull()?.id.orEmpty()
-                    format = when (selectedModel) {
-                        "wan-video" -> "mp4"
-                        else -> "glb"
+                selectedModel = "firemotion"
+                val automatic = models.firstOrNull { it.id == "firemotion" }
+                if (automatic != null && automatic.outputs.isNotEmpty() && format !in automatic.outputs) {
+                    format = when {
+                        "glb" in automatic.outputs -> "glb"
+                        "mp4" in automatic.outputs -> "mp4"
+                        else -> automatic.outputs.first()
                     }
                 }
-                status = if (models.any { it.enabled }) {
-                    "Каталог загружен. Модели работают на удалённых серверах; веса на телефон не скачиваются."
+                status = if (automatic?.enabled == true) {
+                    "FireMotion готова. Внутренний движок выбирается автоматически; модели работают в облаке."
+                } else if (automatic?.configured == true) {
+                    "Модели найдены, но выдача файлов закрыта до независимой проверки готовых кадров и 3D-материалов."
                 } else {
-                    "Каталог доступен, но облачные провайдеры или серверный допуск пока не настроены."
+                    "Облачные провайдеры ещё не настроены на сервере FireMind."
                 }
             } catch (error: Exception) {
                 status = "Не удалось получить каталог: " + (error.message ?: "проверь сервер")
@@ -169,8 +173,8 @@ private fun FireMotionCloudScreen(
         }
     }
 
-    val chosenModel = models.firstOrNull { it.id == selectedModel }
-    val is3d = selectedModel == "kimodo-3d" || selectedModel == "uthana-3d"
+    val chosenModel = models.firstOrNull { it.id == "firemotion" }
+    val is3d = format != "mp4"
     val canGenerate = chosenModel?.enabled == true && prompt.isNotBlank() && !generating
 
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF090D16)) {
@@ -185,27 +189,17 @@ private fun FireMotionCloudScreen(
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
 
-            Text("МОДЕЛИ", color = Color(0xFF48D9CB), fontSize = 11.sp)
+            Text("РЕЖИМ СОЗДАНИЯ", color = Color(0xFF48D9CB), fontSize = 11.sp)
             ModelChoice(
-                title = "Kimodo • 3D Motion",
-                subtitle = "Текст → анимированный 3D-скелет • GLB / BVH • Replicate",
-                selected = selectedModel == "kimodo-3d",
-                enabled = models.any { it.id == "kimodo-3d" && it.enabled },
-                onClick = { selectedModel = "kimodo-3d"; format = "glb"; generated = null }
+                title = "FireMotion Auto • Режиссёр анимации",
+                subtitle = "Один запрос → автоматический выбор внутренней модели → проверка доступности",
+                selected = true,
+                enabled = chosenModel?.enabled == true,
+                onClick = { selectedModel = "firemotion" }
             )
-            ModelChoice(
-                title = "Uthana Diffusion • 3D Motion (платная)",
-                subtitle = "Текст → готовый biped-риг • GLB / FBX • Replicate",
-                selected = selectedModel == "uthana-3d",
-                enabled = models.any { it.id == "uthana-3d" && it.enabled },
-                onClick = { selectedModel = "uthana-3d"; format = "glb"; duration = duration.coerceAtMost(9f); generated = null }
-            )
-            ModelChoice(
-                title = "Wan 2.2 • Video",
-                subtitle = "Текст → видеоклип MP4 • Hugging Face Inference Providers",
-                selected = selectedModel == "wan-video",
-                enabled = models.any { it.id == "wan-video" && it.enabled },
-                onClick = { selectedModel = "wan-video"; format = "mp4"; generated = null }
+            Text(
+                "Fire 1 остаётся универсальной моделью. FireMotion — отдельная система для анимации; внутри неё Kimodo и Uthana выбираются автоматически. Платная Uthana не запускается без отдельного разрешения оператора.",
+                color = Color(0xFFADB8CA), fontSize = 12.sp
             )
             if (loadingModels) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -246,36 +240,45 @@ private fun FireMotionCloudScreen(
                 color = Color(0xFFADB8CA), fontSize = 11.sp
             )
 
-            if (is3d) {
-                val maxSeconds = if (selectedModel == "uthana-3d") 9f else 10f
-                Text("Длительность: ${String.format(Locale.US, "%.1f", duration)} сек", color = Color.White)
-                Slider(value = duration.coerceAtMost(maxSeconds), onValueChange = { duration = it }, valueRange = 1f..maxSeconds, steps = if (selectedModel == "uthana-3d") 7 else 8)
-                Text("ФОРМАТ", color = Color(0xFF48D9CB), fontSize = 11.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (format == "glb") {
-                        Button(onClick = { format = "glb" }) { Text("GLB") }
-                    } else {
-                        OutlinedButton(onClick = { format = "glb" }) { Text("GLB") }
-                    }
-                    val secondaryFormat = if (selectedModel == "uthana-3d") "fbx" else "bvh"
-                    if (format == secondaryFormat) {
-                        Button(onClick = { format = secondaryFormat }) { Text(secondaryFormat.uppercase(Locale.ROOT)) }
-                    } else {
-                        OutlinedButton(onClick = { format = secondaryFormat }) { Text(secondaryFormat.uppercase(Locale.ROOT)) }
-                    }
+            Text("ФОРМАТ РЕЗУЛЬТАТА", color = Color(0xFF48D9CB), fontSize = 11.sp)
+            val availableFormats = chosenModel?.outputs.orEmpty()
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if ("glb" in availableFormats) {
+                    if (format == "glb") Button(onClick = { format = "glb" }) { Text("3D • GLB") }
+                    else OutlinedButton(onClick = { format = "glb" }) { Text("3D • GLB") }
                 }
-                Text(
-                    when (selectedModel) {
-                        "uthana-3d" -> "Uthana создаёт короткий анимированный biped-персонаж. GLB/FBX можно открыть в Blender; потребуется проверка и настройка рига."
-                        else -> "GLB подходит для Blender. BVH содержит скелетное движение для Blender и ретаргетинга."
-                    },
-                    color = Color(0xFFADB8CA), fontSize = 11.sp
-                )
-            } else {
-                Text("Длительность клипа: ${String.format(Locale.US, "%.1f", duration)} сек", color = Color.White)
-                Slider(value = duration, onValueChange = { duration = it }, valueRange = 1f..10f, steps = 8)
-                Text("Выход: MP4-видео. Это ролик, а не редактируемая 3D-сцена.", color = Color(0xFFADB8CA), fontSize = 11.sp)
+                if ("mp4" in availableFormats) {
+                    if (format == "mp4") Button(onClick = { format = "mp4" }) { Text("Видео • MP4") }
+                    else OutlinedButton(onClick = { format = "mp4" }) { Text("Видео • MP4") }
+                }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if ("bvh" in availableFormats) {
+                    if (format == "bvh") Button(onClick = { format = "bvh" }) { Text("BVH") }
+                    else OutlinedButton(onClick = { format = "bvh" }) { Text("BVH") }
+                }
+                if ("fbx" in availableFormats) {
+                    if (format == "fbx") Button(onClick = { format = "fbx" }) { Text("FBX • платно") }
+                    else OutlinedButton(onClick = { format = "fbx" }) { Text("FBX • платно") }
+                }
+            }
+            val maxSeconds = if (format == "fbx") 9f else 10f
+            Text("Длительность: ${String.format(Locale.US, "%.1f", duration.coerceAtMost(maxSeconds))} сек", color = Color.White)
+            Slider(
+                value = duration.coerceAtMost(maxSeconds),
+                onValueChange = { duration = it },
+                valueRange = 1f..maxSeconds,
+                steps = if (format == "fbx") 7 else 8
+            )
+            Text(
+                when (format) {
+                    "mp4" -> "MP4 — готовый короткий видеоклип. Это не редактируемая 3D-сцена."
+                    "bvh" -> "BVH — скелетное движение для Blender и последующего ретаргетинга."
+                    "fbx" -> "FBX — риггированное движение Uthana. Платный движок требует разрешения оператора."
+                    else -> "GLB — 3D-файл для Blender. Модель генерирует движение, но полноценная сцена и финальный монтаж требуют отдельной сборки."
+                },
+                color = Color(0xFFADB8CA), fontSize = 11.sp
+            )
 
             Button(
                 onClick = {
@@ -291,7 +294,7 @@ private fun FireMotionCloudScreen(
                                     installId = installId,
                                     model = selectedModel,
                                     prompt = prompt.trim(),
-                                    durationSeconds = duration.coerceAtMost(if (selectedModel == "uthana-3d") 9f else 10f),
+                                    durationSeconds = duration.coerceAtMost(if (format == "fbx") 9f else 10f),
                                     outputFormat = if (is3d) format else "mp4"
                                 )
                             }
@@ -335,7 +338,7 @@ private fun FireMotionCloudScreen(
             }
 
             Text(
-                "Важно: Kimodo создаёт скелетное движение, а не готового детализированного героя или целый фильм. Прямой экспорт в Source Filmmaker пока не подключён. Профессиональный результат требует проверки рига, тайминга, контактов и доработки аниматором.",
+                "FireMotion автоматически выбирает внутренний движок. Сейчас Kimodo и Uthana создают короткое скелетное движение, а видеорендер — короткий MP4-клип. Автоматическая сборка полноценного фильма с персонажами, лицевой анимацией, окружением, звуком, монтажом и экспортом в Source Filmmaker ещё не реализована. Непроверенные файлы не выдаются.",
                 color = Color(0xFFADB8CA), fontSize = 11.sp
             )
         }
