@@ -22,6 +22,7 @@ from typing import Any
 from safety_pipeline import inspect_generation_prompt
 from firemotion_story import build_storyboard, MAX_SCRIPT_CHARS
 from sprongmotion import model_status as sprongmotion_model_status, prepare_motion_bvh
+from blockbench_export import write_blockbench_animation
 
 LOGGER = logging.getLogger(__name__)
 
@@ -193,7 +194,7 @@ _BLENDER_SCRIPT = r'''import bpy, json, math, os, sys
 from mathutils import Vector
 
 args = sys.argv[sys.argv.index("--") + 1:]
-config_path, output_path, blend_path, blockbench_obj_path = args[:4]
+config_path, output_path, blend_path, blockbench_obj_path, blockbench_motion_path = args[:5]
 with open(config_path, "r", encoding="utf-8") as handle:
     cfg = json.load(handle)
 
@@ -1359,11 +1360,86 @@ def write_blockbench_obj(obj_path):
             mtl_file.write("Ks 0.100000 0.100000 0.100000\n")
             mtl_file.write("d %.6f\n\n" % color[3])
 
+def write_blockbench_motion(path):
+    """Sample the final evaluated rig into a bounded native-editor interchange file."""
+    from mathutils import Matrix
+    bone_names = (
+        "root", "spine", "head",
+        "upper_arm.L", "lower_arm.L",
+        "upper_arm.R", "lower_arm.R",
+        "upper_leg.L", "lower_leg.L",
+        "upper_leg.R", "lower_leg.R",
+    )
+    missing = [name for name in bone_names if name not in rig.pose.bones]
+    if missing:
+        raise RuntimeError("The FireMotion rig is missing Blockbench bones: " + ", ".join(missing))
+    duration_seconds = min(float(cfg.get("duration", 2.0)), 60.0)
+    sample_rate = 12.0
+    sample_count = min(721, max(2, int(math.ceil(duration_seconds * sample_rate)) + 1))
+    conversion = Matrix(((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0)))
+    inverse_conversion = conversion.inverted()
+    bone_rest = {}
+    for name in bone_names:
+        rest_bone = rig.data.bones[name]
+        bone_rest[name] = {
+            "head": [float(value) for value in rest_bone.head_local],
+            "tail": [float(value) for value in rest_bone.tail_local],
+        }
+    samples = []
+    original_frame = scene.frame_current
+    try:
+        for index in range(sample_count):
+            sample_time = duration_seconds * index / (sample_count - 1)
+            frame_number = min(
+                scene.frame_end,
+                scene.frame_start + int(round(sample_time * FPS)),
+            )
+            scene.frame_set(frame_number)
+            bpy.context.view_layer.update()
+            transforms = {}
+            for name in bone_names:
+                basis = rig.pose.bones[name].matrix_basis.copy()
+                converted_rotation = conversion @ basis.to_3x3() @ inverse_conversion
+                rotation_euler = converted_rotation.to_euler("XYZ")
+                converted_position = conversion @ basis.to_translation()
+                transforms[name] = {
+                    "rotation_degrees": [
+                        math.degrees(rotation_euler.x),
+                        math.degrees(rotation_euler.y),
+                        math.degrees(rotation_euler.z),
+                    ],
+                    "position": [
+                        float(converted_position.x),
+                        float(converted_position.y),
+                        float(converted_position.z),
+                    ],
+                }
+            samples.append({
+                "time": round(sample_time, 4),
+                "bones": transforms,
+            })
+    finally:
+        scene.frame_set(original_frame)
+    payload = {
+        "schema": "firemotion.blockbench.motion.v1",
+        "source": "Blender evaluated FireMotion rig",
+        "fps": sample_rate,
+        "duration_seconds": round(duration_seconds, 4),
+        "bone_rest": bone_rest,
+        "samples": samples,
+    }
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, allow_nan=False)
+    print("[FireMotion] Blockbench animation samples exported:", len(samples))
+
+
 scene.frame_set(1)
 try:
     write_blockbench_obj(blockbench_obj_path)
 except Exception as exc:
-    print("[FireMotion] Blockbench model export unavailable:", str(exc)[:240])
+    print("[FireMotion] Blockbench static mesh export unavailable:", str(exc)[:240])
+if cfg.get("export_blockbench", False):
+    write_blockbench_motion(blockbench_motion_path)
 bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 bpy.ops.render.render(animation=True)
 '''
@@ -1459,6 +1535,7 @@ def _make_project_bundle(
     mp4_path: Path,
     blend_path: Path,
     blockbench_obj_path: Path,
+    blockbench_bbmodel_path: Path,
     plan: dict[str, Any],
     out_path: Path,
 ) -> None:
@@ -1466,7 +1543,7 @@ def _make_project_bundle(
         "project": "FireMotion Creator Studio",
         "plan": plan,
         "motion_engine": plan.get("motion_engine", "Blender procedural fallback"),
-        "blockbench_asset": "Static OBJ/MTL character-mesh editing copy; full animation remains in the Blender scene.",
+        "blockbench_asset": "Native animated Blockbench .bbmodel with editable voxel rig and sampled keyframes; OBJ/MTL remains a static mesh copy. Full quality scene stays in Blender.",
         "shots": [
             {
                 "index": shot["index"],
@@ -1482,19 +1559,22 @@ def _make_project_bundle(
         "limitations": [
             "SprongMotion provides CPU-generated human body motion when the optional server model is available; otherwise procedural motion is used.",
             "Blender retargets motion onto the original FireMotion rig and renders the scene.",
-            "The Blockbench OBJ/MTL is a static character-mesh editing copy; the full rig and animation remain in the Blender project.",
-            "The 22-joint model has no fingers and does not generate object contact; props remain scripted.",
+            "The native Blockbench .bbmodel contains a simplified voxel character, editable bone hierarchy and sampled keyframes for up to 60 seconds.",
+            "The Blockbench .bbmodel is an edit-friendly voxel rig, not a byte-for-byte copy of the detailed Blender mesh; use the .blend file for full scene and mesh fidelity.",
+            "The OBJ/MTL file remains a static mesh copy. The full cinematic scene, cameras, lights, props and complete timeline remain in Blender.",
+            "SprongMotion has no finger joints and does not generate precise object contact; prop interaction remains constrained and scripted.",
             "Dialogue is displayed as captions only; no speech synthesis or soundtrack is included.",
             "No uploaded images, real-person likenesses or executable user scripts are accepted.",
-            "Open firemotion_scene.blend in Blender to edit the full scene and timeline. Import firemotion_blockbench_model.obj into Blockbench to edit the static character mesh.",
+            "Open firemotion_scene.blend in Blender for the complete editable scene. Open firemotion_blockbench_animation.bbmodel in Blockbench for the rig and animation timeline.",
         ],
     }
     readme = (
         "FIREMOTION CREATOR PROJECT\n"
         "1) animation.mp4 is the rendered preview.\n"
         "2) firemotion_scene.blend is the editable Blender project with the full rig and animation.\n"
-        "3) firemotion_blockbench_model.obj and firemotion_blockbench_model.mtl are a static character mesh for Blockbench editing.\n"
-        "4) storyboard.json describes the story beats and motion engine used.\n"
+        "3) firemotion_blockbench_animation.bbmodel is an editable Blockbench voxel rig with generated keyframes (up to 60 seconds).\n"
+        "4) firemotion_blockbench_model.obj and firemotion_blockbench_model.mtl are a static mesh copy.\n"
+        "5) storyboard.json describes the story beats and motion engine used.\n"
         "SprongMotion motion generation, when available, runs on the FireMind server CPU; model weights are not part of the Android APK.\n"
     )
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
@@ -1502,6 +1582,7 @@ def _make_project_bundle(
         archive.write(blend_path, "firemotion_scene.blend")
         archive.write(blockbench_obj_path, "firemotion_blockbench_model.obj")
         archive.write(blockbench_obj_path.with_suffix(".mtl"), "firemotion_blockbench_model.mtl")
+        archive.write(blockbench_bbmodel_path, "firemotion_blockbench_animation.bbmodel")
         archive.writestr("storyboard.json", json.dumps(storyboard, ensure_ascii=False, indent=2))
         archive.writestr("README.txt", readme)
 
@@ -1558,6 +1639,8 @@ def render_firemotion_to_path(
             mp4_path = work / "animation.mp4"
             blend_path = work / "firemotion_scene.blend"
             blockbench_obj_path = work / "firemotion_blockbench_model.obj"
+            blockbench_motion_path = work / "firemotion_blockbench_motion.json"
+            blockbench_bbmodel_path = work / "firemotion_blockbench_animation.bbmodel"
             # Model runtime and weights are server-only. If unavailable, the
             # renderer keeps the current procedural movement without failing.
             motion_data = prepare_motion_bvh(plan, work)
@@ -1568,12 +1651,13 @@ def render_firemotion_to_path(
             )
             blender_config = dict(bundle_plan)
             blender_config["sprongmotion"] = motion_data
+            blender_config["export_blockbench"] = output_format == "project-zip"
             config_path.write_text(json.dumps(blender_config), encoding="utf-8")
             script_path.write_text(_BLENDER_SCRIPT, encoding="utf-8")
             command = [
                 blender, "--background", "--factory-startup", "--python",
                 str(script_path), "--", str(config_path), str(mp4_path), str(blend_path),
-                str(blockbench_obj_path),
+                str(blockbench_obj_path), str(blockbench_motion_path),
             ]
             rendered = _run(
                 command,
@@ -1625,12 +1709,26 @@ def render_firemotion_to_path(
                 if not blend_path.is_file() or blend_path.stat().st_size > MAX_OUTPUT_BYTES:
                     raise FireMotionRenderError("The editable Blender project is missing or too large")
                 _validate_blockbench_obj(blockbench_obj_path)
-                _make_project_bundle(mp4_path, blend_path, blockbench_obj_path, bundle_plan, bundle_path)
+                if not blockbench_motion_path.is_file():
+                    raise FireMotionRenderError("Blender did not export the Blockbench animation samples")
+                try:
+                    blockbench_info = write_blockbench_animation(
+                        blockbench_motion_path, blockbench_bbmodel_path
+                    )
+                except (OSError, ValueError) as exc:
+                    raise FireMotionRenderError(
+                        "The native animated Blockbench project could not be created: " + str(exc)
+                    ) from exc
+                _make_project_bundle(
+                    mp4_path, blend_path, blockbench_obj_path,
+                    blockbench_bbmodel_path, bundle_plan, bundle_path
+                )
                 with zipfile.ZipFile(bundle_path, "r") as archive:
                     names = set(archive.namelist())
                     if names != {
                         "animation.mp4", "firemotion_scene.blend",
                         "firemotion_blockbench_model.obj", "firemotion_blockbench_model.mtl",
+                        "firemotion_blockbench_animation.bbmodel",
                         "storyboard.json", "README.txt",
                     }:
                         raise FireMotionRenderError("The editable project package failed archive validation")
@@ -1654,6 +1752,12 @@ def render_firemotion_to_path(
                 "model": "firemotion-local-blender",
                 "motion_engine": bundle_plan["motion_engine"],
                 "motion_model": "SprongMotion-14M" if motion_model_used else None,
+                "blockbench_export": (
+                    "animated-native-bbmodel" if output_format == "project-zip" else None
+                ),
+                "blockbench_animation_seconds": (
+                    blockbench_info["animation_seconds"] if output_format == "project-zip" else None
+                ),
                 "models_download_to_phone": False,
                 "media_validation": media_info,
             }
