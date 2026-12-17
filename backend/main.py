@@ -533,8 +533,8 @@ async def p2p_register_worker(
     request: Request,
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    if not FIREMIND_P2P_ENABLED:
-        raise HTTPException(status_code=503, detail="P2P workers are disabled by the server operator")
+    if not _p2p_release_enabled():
+        raise HTTPException(status_code=503, detail="P2P workers are disabled by the server operator or production release gate")
     if not FIREMIND_P2P_ENROLLMENT_TOKEN or len(FIREMIND_P2P_ENROLLMENT_TOKEN) < 32:
         raise HTTPException(status_code=503, detail="P2P worker enrollment is not configured")
     if not authorization or not authorization.startswith("Bearer "):
