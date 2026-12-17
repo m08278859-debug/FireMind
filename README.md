@@ -1,50 +1,69 @@
 # FireMind
 
-FireMind is an Android chat client for the Fire 1 GGUF model, plus a small HTTP gateway for a separately hosted `llama.cpp` inference server.
+FireMind is an Android chat client for the Fire 1 GGUF model, plus a small HTTP gateway for a separately hosted llama.cpp inference server.
 
-## Current state
+## Current state (prototype)
 
 - Android client source and GitHub Actions APK build workflow are included.
-- A Docker Compose setup is included for a model server and an API gateway.
-- The model file is fetched from the Hugging Face repository configured in `docker-compose.yml`.
-- The APK does not contain model weights. This avoids a large model download to each phone, but the chat needs internet access to the inference server.
-- This is an initial integration scaffold, not a newly trained foundation model. Fire 1 currently points at the Qwen2.5-Coder-0.5B GGUF file supplied in the Hugging Face repository.
-- **No cloud inference server is currently deployed.** The app cannot generate real model answers until an eligible host is provisioned, the GGUF is downloaded, and the server passes its health check.
+- Docker Compose starts a model downloader, llama.cpp and an API gateway.
+- The model file is fetched from the Hugging Face repository configured in docker-compose.yml.
+- The APK does not contain model weights. This avoids a large model download to each phone, but the chat needs internet access to a configured inference host.
+- This is an integration scaffold, not a newly trained foundation model. Fire 1 currently points at the Qwen2.5-Coder-0.5B GGUF supplied in the Hugging Face repository.
+- **No inference server is deployed by this repository.** The app cannot generate real model answers until an eligible host is configured and the model server passes its health check.
+- The current model is small and coding-focused. It is not equivalent to ChatGPT and can produce incorrect or incomplete answers.
+
+## Security changes in this revision
+
+- Gateway inference requests fail closed when a sufficiently long non-example API key is not configured.
+- The gateway accepts plain user/assistant text only; client-supplied system/developer roles and tool calls are rejected.
+- Request size, message count and per-message text length are limited.
+- The gateway does not persist conversation content and adds no-store response headers.
+- CORS is disabled by default; exact origins must be configured for browser clients.
+- A basic pre-inference topic/secret gate is included. It is **not** the complete 45-filter / 6-model security system.
+
+## Privacy and legal readiness
+
+Read these documents before any public test:
+- PRIVACY_COMPLIANCE_DRAFT_RU.md — processing map and legal-review draft, not a publish-ready privacy policy.
+- DATA_LIFECYCLE.md — current retention behavior and future attachment safeguards.
+- SECURITY_CORE_STATUS.md — implemented vs. planned security checks.
+- P2P_ARCHITECTURE.md — P2P design and privacy limitations; P2P is not implemented.
+- PRE_RELEASE_CHECKLIST.md — items that must be completed before public release.
+
+**The repository is a prototype and is not certified or declared legally compliant.** A privacy document alone does not make processing lawful. The project owner must verify applicable laws, operator identity, hosting geography, lawful basis, notices, contracts, retention and security controls with a qualified adult and legal professional.
 
 ## Android APK
 
-Open the `android/` directory in Android Studio, or download the `FireMind-debug-apk` artifact from GitHub Actions.
+Open the android/ directory in Android Studio, or download the FireMind-debug-apk artifact from GitHub Actions.
 
-In the app, open Settings and enter the deployed HTTPS endpoint and the generated API key. The key stays in app memory for the current process; it is not embedded in the APK or persisted to shared preferences.
+In the app, enter the HTTPS address of an already deployed API server and the API key. The server API key must not be built into the APK or shared by all public users. The current manual key field is suitable only for controlled testing.
 
-## Recommended free deployment
-
-The current tested target is Oracle Cloud Always Free Ampere A1, up to 2 OCPUs and 12 GB RAM. This is limited capacity, not unlimited hosting or guaranteed uptime. Idle instances can be reclaimed. Account registration includes identity verification and payment-card details; an adult account holder must review the terms and verify that the VM is Always Free.
-
-See `infra/oracle/README.md` for the one-time setup and `infra/oracle/cloud-init.yaml` for the bootstrap script.
-
-## Local/self-hosted test
+## Local / self-hosted test
 
 Requirements: Docker Engine and Docker Compose, plus a machine with enough RAM for the GGUF model and inference context.
 
-1. Copy `.env.example` to `.env`.
-2. Set a long random `FIREMIND_API_KEY` in `.env`.
-3. Ensure `MODEL_URL` points to the exact public GGUF file, or set `HF_TOKEN` in the private server-side `.env` if access is restricted.
-4. Run `docker compose up --build`.
+1. Copy .env.example to .env.
+2. Replace the example API key with a unique random value of at least 32 characters. The example placeholder is rejected.
+3. Ensure MODEL_URL points to the exact public GGUF file, or set HF_TOKEN in the server-side .env if access is restricted.
+4. Run docker compose up --build.
+5. Put the gateway behind a trusted HTTPS reverse proxy. The Docker host port is bound to localhost.
 
-The gateway binds to `127.0.0.1:8000` so it is not directly exposed publicly. Put it behind a trusted HTTPS reverse proxy.
+Do not expose port 8000 directly to the internet. Configure proxy rate limits and disable request-body/header logging.
 
 ## Important limitations
 
-- Qwen2.5-Coder 0.5B is a small coding-focused model, not a ChatGPT-scale general model. Its answer quality and reasoning are limited.
-- The 45-filter / 6-model FireMind Security Core discussed in the project plan is **not implemented** in this scaffold.
-- Hugging Face model storage alone does not run inference.
-- The first prototype does not implement accounts, cloud chat history, file uploads, image/video generation, or admin analytics.
+- The 45-filter / 6-model FireMind Security Core is **not implemented**.
+- P2P discovery and distributed inference are **not implemented**.
+- No cloud inference host is provisioned by this repository.
+- There is no account system, chat database, file-upload endpoint, image/video generation, or admin analytics panel.
+- The current API key is a shared bearer secret for a controlled test, not a safe production identity system for a public mobile app.
+- A model host must see the prompt in a form the model can compute on. HTTPS does not hide prompts from the operator of that compute host.
+- Legal obligations depend on the operator, users, processing purposes, countries and hosting providers. Do not launch publicly based only on the draft documents.
 
 ## Project layout
 
-- `android/`: Android app source.
-- `backend/`: FastAPI gateway.
-- `docker-compose.yml`: model download, llama.cpp and gateway.
-- `infra/oracle/`: Oracle Always Free bootstrap, HTTPS and setup docs.
-- `.github/workflows/android.yml`: debug APK build.
+- android/: Android app source.
+- backend/: FastAPI gateway and baseline policy gate.
+- docker-compose.yml: model download, llama.cpp and gateway.
+- infra/oracle/: Oracle bootstrap and deployment notes.
+- .github/workflows/android.yml: debug APK build.
