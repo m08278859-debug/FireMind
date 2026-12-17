@@ -30,6 +30,15 @@ class GatewaySecurityTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 503)
 
+    def test_production_inference_is_disabled_until_release_review(self):
+        with patch("main.FIREMIND_API_KEY", VALID_KEY), patch("main.FIREMIND_ENV", "production"):
+            response = self.client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {VALID_KEY}"},
+                json={"messages": [{"role": "user", "content": "Hello"}]},
+            )
+        self.assertEqual(response.status_code, 503)
+
     def test_wrong_api_key_is_rejected(self):
         with patch("main.FIREMIND_API_KEY", VALID_KEY):
             response = self.client.post(
