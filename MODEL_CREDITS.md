@@ -17,7 +17,7 @@
 ## Android app
 
 - The app includes the Blockbench 5.2.4 web editor as an unmodified GPL-3.0-or-later component. The APK build workflow fetches the upstream tagged source and retains its license and build notice.
-- The Android APK no longer builds or includes Stable Diffusion, SprongMotion or other local AI inference runtimes. All FireMotion rendering is performed on the self-hosted backend.
+- The Android APK no longer builds or includes Stable Diffusion, SprongMotion or other local AI inference runtimes. The phone downloads no model weights; it submits jobs and streams the completed media file from the self-hosted backend. Fire 1's separate GGUF also remains server-side in its Docker volume.
 
 ## Removed hosted models
 
