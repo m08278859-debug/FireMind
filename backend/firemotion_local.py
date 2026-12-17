@@ -21,9 +21,11 @@ from typing import Any
 from safety_pipeline import inspect_generation_prompt
 
 MAX_PROMPT_CHARS = 1600
-MAX_OUTPUT_BYTES = 48 * 1024 * 1024
+MAX_OUTPUT_BYTES = 5 * 1024 * 1024 * 1024
+MAX_INLINE_OUTPUT_BYTES = 48 * 1024 * 1024
+MAX_RENDER_WALL_SECONDS = 30 * 60 * 60
 RENDER_SECONDS_MIN = 2.0
-RENDER_SECONDS_MAX = 8.0
+RENDER_SECONDS_MAX = 60 * 60
 FPS = 24
 WIDTH = 1280
 HEIGHT = 720
@@ -587,6 +589,8 @@ def _validate_mp4(path: Path, ffprobe: str, expected_duration: float) -> dict[st
         duration = float(metadata["format"]["duration"])
         if not (RENDER_SECONDS_MIN - 0.1 <= duration <= RENDER_SECONDS_MAX + 0.2):
             raise ValueError("unexpected duration")
+        if abs(duration - expected_duration) > max(1.0, expected_duration * 0.002):
+            raise ValueError("duration does not match the requested project length")
         return {"duration": duration, "width": WIDTH, "height": HEIGHT, "fps": FPS}
     except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
         raise FireMotionRenderError("The rendered video did not pass FireMotion media validation") from exc
@@ -626,10 +630,20 @@ def _make_project_bundle(mp4_path: Path, blend_path: Path, plan: dict[str, Any],
         archive.writestr("README.txt", readme)
 
 
-def render_firemotion(prompt: str, *, duration_seconds: float, output_format: str = "mp4") -> dict[str, Any]:
+def render_firemotion_to_path(
+    prompt: str,
+    *,
+    duration_seconds: float,
+    output_format: str = "mp4",
+    destination: Path,
+    timeout_seconds: int = MAX_RENDER_WALL_SECONDS,
+) -> dict[str, Any]:
+    """Render a long-form project to server storage without reading it into RAM."""
     plan = build_scene_plan(prompt, duration_seconds)
     if output_format not in {"mp4", "project-zip"}:
         raise ValueError("FireMotion supports MP4 video or an editable project ZIP")
+    if not 1 <= int(timeout_seconds) <= MAX_RENDER_WALL_SECONDS:
+        raise ValueError("Render deadline must be between 1 second and 30 hours")
 
     status = renderer_status()
     if not status["configured"]:
@@ -641,6 +655,10 @@ def render_firemotion(prompt: str, *, duration_seconds: float, output_format: st
     if not blender or not ffprobe:
         raise FireMotionRenderUnavailable("Blender or ffprobe is not installed on the FireMind server")
 
+    destination = Path(destination).expanduser().resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists():
+        raise FireMotionRenderError("The target file already exists")
     if not _RENDER_LOCK.acquire(blocking=False):
         raise FireMotionRenderUnavailable("FireMotion is already rendering another job; try again shortly")
     try:
@@ -657,37 +675,70 @@ def render_firemotion(prompt: str, *, duration_seconds: float, output_format: st
                 blender, "--background", "--factory-startup", "--python",
                 str(script_path), "--", str(config_path), str(output_base), str(blend_path),
             ]
-            rendered = _run(command, timeout=600)
+            rendered = _run(command, timeout=min(int(timeout_seconds), MAX_RENDER_WALL_SECONDS))
             if rendered.returncode != 0:
                 diagnostics = (rendered.stderr or rendered.stdout or "")[-1000:]
                 raise FireMotionRenderError("Blender could not render the scene: " + diagnostics)
             media_info = _validate_mp4(mp4_path, ffprobe, plan["duration"])
 
             if output_format == "mp4":
-                data = mp4_path.read_bytes()
-                return {
-                    "bytes": data, "mime_type": "video/mp4",
-                    "file_name": "FireMotion-Creator-Animation.mp4",
-                    "format": "mp4", "model": "firemotion-local-blender",
-                    "media_validation": media_info,
-                }
+                final_source = mp4_path
+                mime_type = "video/mp4"
+                file_name = "FireMotion-Creator-Animation.mp4"
+            else:
+                bundle_path = work / "FireMotion-Creator-Project.zip"
+                if not blend_path.is_file() or blend_path.stat().st_size > MAX_OUTPUT_BYTES:
+                    raise FireMotionRenderError("The editable Blender project is missing or too large")
+                _make_project_bundle(mp4_path, blend_path, plan, bundle_path)
+                with zipfile.ZipFile(bundle_path, "r") as archive:
+                    names = set(archive.namelist())
+                    if names != {"animation.mp4", "firemotion_scene.blend", "storyboard.json", "README.txt"}:
+                        raise FireMotionRenderError("The editable project package failed archive validation")
+                if bundle_path.stat().st_size > MAX_OUTPUT_BYTES:
+                    raise FireMotionRenderError("The editable project bundle exceeds the file-size limit")
+                final_source = bundle_path
+                mime_type = "application/zip"
+                file_name = "FireMotion-Creator-Project.zip"
 
-            bundle_path = work / "FireMotion-Creator-Project.zip"
-            if not blend_path.is_file() or blend_path.stat().st_size > MAX_OUTPUT_BYTES:
-                raise FireMotionRenderError("The editable Blender project is missing or too large")
-            _make_project_bundle(mp4_path, blend_path, plan, bundle_path)
-            data = bundle_path.read_bytes()
-            if len(data) > MAX_OUTPUT_BYTES:
-                raise FireMotionRenderError("The editable project bundle exceeds the file-size limit")
-            with zipfile.ZipFile(bundle_path, "r") as archive:
-                names = set(archive.namelist())
-                if names != {"animation.mp4", "firemotion_scene.blend", "storyboard.json", "README.txt"}:
-                    raise FireMotionRenderError("The editable project package failed archive validation")
+            if final_source.stat().st_size <= 0 or final_source.stat().st_size > MAX_OUTPUT_BYTES:
+                raise FireMotionRenderError("The completed project exceeds the server storage limit")
+            # Atomic publication prevents downloads of partially copied files.
+            staging = destination.with_suffix(destination.suffix + ".partial")
+            shutil.copyfile(final_source, staging)
+            os.replace(staging, destination)
             return {
-                "bytes": data, "mime_type": "application/zip",
-                "file_name": "FireMotion-Creator-Project.zip",
-                "format": "project-zip", "model": "firemotion-local-blender",
+                "path": str(destination),
+                "size_bytes": destination.stat().st_size,
+                "mime_type": mime_type,
+                "file_name": file_name,
+                "format": output_format,
+                "model": "firemotion-local-blender",
                 "media_validation": media_info,
             }
     finally:
         _RENDER_LOCK.release()
+
+
+def render_firemotion(
+    prompt: str,
+    *,
+    duration_seconds: float,
+    output_format: str = "mp4",
+) -> dict[str, Any]:
+    """Compatibility helper for short tests; production jobs use the file API."""
+    with tempfile.TemporaryDirectory(prefix="firemotion-inline-") as directory:
+        extension = ".mp4" if output_format == "mp4" else ".zip"
+        target = Path(directory) / ("result" + extension)
+        result = render_firemotion_to_path(
+            prompt,
+            duration_seconds=duration_seconds,
+            output_format=output_format,
+            destination=target,
+            timeout_seconds=MAX_RENDER_WALL_SECONDS,
+        )
+        if result["size_bytes"] > MAX_INLINE_OUTPUT_BYTES:
+            raise FireMotionRenderError("Use the FireMotion job download for large results")
+        return {
+            **result,
+            "bytes": target.read_bytes(),
+        }
