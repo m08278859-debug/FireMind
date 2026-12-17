@@ -64,7 +64,7 @@ PALETTE = (
 
 # Each box uses Blockbench's native cube geometry and a matching material tile.
 BOXES = {
-    "pelvis": ("root", (-3, 10, -2), (3, 15, 2), "pants"),
+    "pelvis": ("spine", (-3, 10, -2), (3, 15, 2), "pants"),
     "torso": ("spine", (-4, 14, -2), (4, 24, 2), "jacket"),
     "neck": ("spine", (-1.5, 23, -1.5), (1.5, 26, 1.5), "skin"),
     "head": ("head", (-4, 24, -4), (4, 32, 4), "skin"),
@@ -353,7 +353,6 @@ def build_blockbench_document(payload: dict[str, Any]) -> dict[str, Any]:
                 "name": "root",
                 "isOpen": True,
                 "children": [
-                    _stable_uuid("cube:pelvis"),
                     _tree_for_bone("spine"),
                     _tree_for_bone("upper_leg.L"),
                     _tree_for_bone("upper_leg.R"),
