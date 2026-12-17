@@ -24,6 +24,7 @@ from media_generation import (
 )
 from motion_generation import blocked_motion_prompt_reason
 from p2p_mesh import (
+    admin_workers,
     authenticate_worker,
     claim_job,
     complete_job,
@@ -35,6 +36,7 @@ from p2p_mesh import (
     online_workers,
     queued_jobs,
     register_worker,
+    revoke_worker,
 )
 
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
@@ -554,6 +556,34 @@ async def p2p_register_worker(
         return register_worker(payload.get("worker_name"), payload.get("capabilities"))
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)[:160]) from exc
+
+
+def _require_p2p_admin(authorization: str | None) -> None:
+    if not FIREMIND_P2P_ENROLLMENT_TOKEN or len(FIREMIND_P2P_ENROLLMENT_TOKEN) < 32:
+        raise HTTPException(status_code=503, detail="P2P admin authorization is not configured")
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="P2P admin token is required")
+    if not enrollment_token_matches(authorization[7:].strip(), FIREMIND_P2P_ENROLLMENT_TOKEN):
+        raise HTTPException(status_code=401, detail="P2P admin token is invalid")
+
+
+@app.get("/v1/p2p/admin/workers")
+async def p2p_admin_workers(
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_p2p_admin(authorization)
+    return {"object": "firemind.p2p_workers", "workers": admin_workers()}
+
+
+@app.post("/v1/p2p/admin/workers/{worker_id}/revoke")
+async def p2p_admin_revoke_worker(
+    worker_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_p2p_admin(authorization)
+    if not revoke_worker(worker_id):
+        raise HTTPException(status_code=404, detail="Worker not found or already revoked")
+    return {"worker_id": worker_id, "status": "revoked"}
 
 
 @app.post("/v1/p2p/workers/{worker_id}/heartbeat")
