@@ -1,6 +1,7 @@
 package com.firemind.app
 
 import android.os.Bundle
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,12 +36,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -57,15 +61,19 @@ private data class FireMotionModel(
 )
 
 private data class FireMotionFile(
+    val jobId: String,
     val fileName: String,
     val mimeType: String,
     val format: String,
-    val bytes: ByteArray,
     val model: String
 )
 
 class FireMotionCloudActivity : ComponentActivity() {
     private var pendingSave: FireMotionFile? = null
+    private var apiEndpoint: String = ""
+    private var apiKeyValue: String = ""
+    private var installationId: String = ""
+    private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val createDocument = registerForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
@@ -73,31 +81,42 @@ class FireMotionCloudActivity : ComponentActivity() {
         val output = pendingSave
         pendingSave = null
         if (uri == null || output == null) return@registerForActivityResult
-        try {
-            contentResolver.openOutputStream(uri)?.use { it.write(output.bytes) }
-                ?: throw IllegalStateException("Не удалось открыть выбранное место.")
-            android.widget.Toast.makeText(this, "Файл сохранён.", android.widget.Toast.LENGTH_LONG).show()
-        } catch (error: Exception) {
-            android.widget.Toast.makeText(
-                this,
-                "Ошибка сохранения: " + (error.message ?: "неизвестная ошибка"),
-                android.widget.Toast.LENGTH_LONG
-            ).show()
+        saveScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    downloadFireMotionResult(
+                        endpoint = apiEndpoint,
+                        apiKey = apiKeyValue,
+                        installId = installationId,
+                        jobId = output.jobId,
+                        targetUri = uri,
+                        resolver = contentResolver,
+                        expectedMimeType = output.mimeType
+                    )
+                }
+                android.widget.Toast.makeText(this@FireMotionCloudActivity, "Файл сохранён.", android.widget.Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                android.widget.Toast.makeText(
+                    this@FireMotionCloudActivity,
+                    "Ошибка скачивания: " + (error.message ?: "неизвестная ошибка"),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val endpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
-        val apiKey = intent.getStringExtra(EXTRA_API_KEY).orEmpty()
-        val installId = intent.getStringExtra(EXTRA_INSTALL_ID).orEmpty()
+        apiEndpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
+        apiKeyValue = intent.getStringExtra(EXTRA_API_KEY).orEmpty()
+        installationId = intent.getStringExtra(EXTRA_INSTALL_ID).orEmpty()
 
         setContent {
             MaterialTheme {
                 FireMotionCloudScreen(
-                    endpoint = endpoint,
-                    apiKey = apiKey,
-                    installId = installId,
+                    endpoint = apiEndpoint,
+                    apiKey = apiKeyValue,
+                    installId = installationId,
                     onSave = { file ->
                         pendingSave = file
                         createDocument.launch(file.fileName)
@@ -105,6 +124,11 @@ class FireMotionCloudActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        saveScope.cancel()
+        super.onDestroy()
     }
 
     companion object {
@@ -173,7 +197,7 @@ private fun FireMotionCloudScreen(
             Text("FIREMIND • FREE SELF-HOSTED STUDIO", color = Color(0xFF48D9CB), fontSize = 11.sp)
             Text("FireMotion", color = Color.White, fontSize = 27.sp)
             Text(
-                "Бесплатная процедурная 3D-студия. Телефон отправляет запрос, а Blender строит сцену и рендерит ролик на сервере FireMind.",
+                "FireMotion работает на сервере. Телефон не скачивает модели или веса нейросетей — только отправляет задачу и получает готовый файл.",
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
 
@@ -240,18 +264,23 @@ private fun FireMotionCloudScreen(
                     else OutlinedButton(onClick = { format = "project-zip" }) { Text("Проект • ZIP") }
                 }
             }
-            Text("Длительность: ${String.format(Locale.US, "%.1f", duration)} сек", color = Color.White)
+            val durationLabel = when {
+                duration >= 3600f -> "1 час"
+                duration >= 60f -> "${(duration / 60f).toInt()} мин"
+                else -> "${duration.toInt()} сек"
+            }
+            Text("Длительность ролика: $durationLabel (максимум 1 час)", color = Color.White)
             Slider(
-                value = duration.coerceIn(2f, 8f),
+                value = duration.coerceIn(2f, 3600f),
                 onValueChange = { duration = it },
-                valueRange = 2f..8f,
-                steps = 5
+                valueRange = 2f..3600f,
+                steps = 0
             )
             Text(
                 if (format == "project-zip")
                     "ZIP включает MP4, редактируемую сцену Blender (.blend), раскадровку и инструкции."
                 else
-                    "MP4 • 1280×720 • 24 кадра/с. Бесплатный 3D-рендер на сервере; звук не добавляется.",
+                    "MP4 • 1280×720 • 24 кадра/с. До 1 часа видео; сервер выполняет задание не более 30 часов.",
                 color = Color(0xFFADB8CA), fontSize = 11.sp
             )
 
@@ -262,19 +291,27 @@ private fun FireMotionCloudScreen(
                     status = "Создаю 3D-сцену и рендерю видео на сервере…"
                     scope.launch {
                         try {
-                            val result = withContext(Dispatchers.IO) {
-                                requestFireMotionGeneration(
+                            val jobId = withContext(Dispatchers.IO) {
+                                submitFireMotionJob(
                                     endpoint = endpoint,
                                     apiKey = apiKey,
                                     installId = installId,
                                     model = selectedModel,
                                     prompt = prompt.trim(),
-                                    durationSeconds = duration.coerceIn(2f, 8f),
+                                    durationSeconds = duration.coerceIn(2f, 3600f),
                                     outputFormat = format
                                 )
                             }
+                            status = "Задание $jobId поставлено в очередь. Сервер может выполнять его до 30 часов."
+                            val result = pollFireMotionJob(
+                                endpoint = endpoint,
+                                apiKey = apiKey,
+                                installId = installId,
+                                jobId = jobId,
+                                onStatus = { status = it }
+                            )
                             generated = result
-                            status = "Готово: ${result.fileName}. Модель: ${result.model}."
+                            status = "Готово: ${result.fileName}. Нажми «Сохранить», чтобы потоково скачать файл."
                         } catch (error: Exception) {
                             status = "Не удалось создать файл: " + (error.message ?: "провайдер недоступен")
                         } finally {
@@ -308,7 +345,7 @@ private fun FireMotionCloudScreen(
                     )
                 } else {
                     Text(
-                        "Это процедурная стилизованная 3D-анимация, а не видео, созданное нейросетью. Можно сохранить MP4 на устройство.",
+                        "Файл хранится на сервере до скачивания. Загрузка идёт потоково прямо в выбранное место, без хранения целого видео в оперативной памяти.",
                         color = Color(0xFFADB8CA), fontSize = 11.sp
                     )
                 }
