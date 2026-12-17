@@ -22,6 +22,13 @@ from media_generation import (
     blocked_media_prompt_reason,
     MediaProviderNotConfigured,
 )
+from motion_generation import (
+    motion_configuration_status,
+    blocked_motion_prompt_reason,
+    generate_kimodo_motion,
+    MotionProviderNotConfigured,
+    MotionProviderError,
+)
 
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
 FIREMIND_API_KEY = os.getenv("FIREMIND_API_KEY", "").strip()
@@ -455,3 +462,185 @@ async def generate_video_endpoint(
 ) -> JSONResponse:
     return await _media_generation(request, feature="video_generation", authorization=authorization, install_id=install_id)
 
+
+
+@app.get("/v1/animation/models")
+async def animation_models(
+    authorization: str | None = Header(default=None),
+    install_id: str | None = Header(default=None, alias="X-FireMind-Install-ID"),
+) -> dict[str, Any]:
+    require_auth(authorization)
+    identity = require_install_identity(install_id)
+    enforce_request_rate(identity, limit=20)
+
+    gate_open = FIREMIND_ENV != "production" or PUBLIC_INFERENCE_APPROVED
+    motion_status = motion_configuration_status()
+    media_status = media_configuration_status()
+    return {
+        "object": "firemind.animation_models",
+        "data": [
+            {
+                "id": "kimodo-3d",
+                "display_name": "Kimodo — генерация 3D-движений",
+                "provider": "Replicate",
+                "configured": motion_status["configured"],
+                "enabled": bool(motion_status["configured"] and gate_open),
+                "outputs": ["glb", "bvh"],
+                "targets": ["Blender", "Blockbench"],
+                "description": motion_status["note"],
+            },
+            {
+                "id": "wan-video",
+                "display_name": "Wan 2.2 — генерация видео",
+                "provider": "Hugging Face Inference Providers",
+                "configured": media_status["video"]["configured"],
+                "enabled": bool(media_status["video"]["configured"] and gate_open),
+                "outputs": ["mp4"],
+                "targets": ["video"],
+                "description": "Готовый видеоклип MP4; это не редактируемая 3D-сцена.",
+            },
+        ],
+        "tools": {
+            "blockbench": "bundled_editor",
+            "blender": "imports_glb_and_bvh",
+            "source_filmmaker": "not_yet_supported",
+        },
+        "release_gate_open": gate_open,
+    }
+
+
+@app.post("/v1/animation/generate")
+async def animation_generate(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    install_id: str | None = Header(default=None, alias="X-FireMind-Install-ID"),
+) -> JSONResponse:
+    require_auth(authorization)
+    identity = require_install_identity(install_id)
+    enforce_request_rate(identity, limit=3)
+
+    if FIREMIND_ENV == "production" and not PUBLIC_INFERENCE_APPROVED:
+        raise HTTPException(
+            status_code=503,
+            detail="Cloud generation is disabled until the project privacy and security review is complete",
+        )
+
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json":
+        raise HTTPException(status_code=415, detail="Content-Type must be application/json")
+    raw_body = await request.body()
+    if len(raw_body) > 8_000:
+        raise HTTPException(status_code=413, detail="Animation request is too large")
+    try:
+        payload: Any = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON body") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Expected a JSON object")
+
+    model_id = payload.get("model")
+    prompt = payload.get("prompt")
+    output_format = payload.get("output_format", "glb")
+    duration = payload.get("duration_seconds", 4.0)
+    if model_id not in {"kimodo-3d", "wan-video"}:
+        raise HTTPException(status_code=400, detail="Unknown FireMotion model")
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 1_600:
+        raise HTTPException(status_code=400, detail="Prompt must contain 1 to 1600 characters")
+    try:
+        duration = float(duration)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="duration_seconds must be a number") from exc
+    if not 1.0 <= duration <= 10.0:
+        raise HTTPException(status_code=400, detail="Duration must be between 1 and 10 seconds")
+
+    prompt = prompt.strip()
+    policy = inspect_user_text(prompt)
+    if policy.blocked:
+        raise HTTPException(status_code=400, detail=policy.reply)
+    media_policy_reason = blocked_media_prompt_reason(prompt)
+    motion_policy_reason = blocked_motion_prompt_reason(prompt)
+    if media_policy_reason or motion_policy_reason:
+        raise HTTPException(status_code=400, detail=media_policy_reason or motion_policy_reason)
+
+    if model_id == "kimodo-3d":
+        if output_format not in {"glb", "bvh"}:
+            raise HTTPException(status_code=400, detail="Kimodo output must be GLB or BVH")
+        if not motion_configuration_status()["configured"]:
+            raise HTTPException(status_code=503, detail="The FireMotion Replicate provider is not configured on the server")
+        feature = "animation_generation"
+    else:
+        if output_format != "mp4":
+            raise HTTPException(status_code=400, detail="Wan video output must be MP4")
+        if not media_configuration_status()["video"]["configured"]:
+            raise HTTPException(status_code=503, detail="The video provider is not configured on the server")
+        feature = "video_generation"
+
+    try:
+        reservation_id = reserve_feature(identity, feature, FIREMIND_USAGE_DB)
+    except QuotaExceeded as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=f"The {feature} quota ({exc.limit}) has been exhausted for this installation",
+        ) from exc
+
+    consumed = False
+    try:
+        if model_id == "kimodo-3d":
+            result = await generate_kimodo_motion(
+                prompt,
+                duration_seconds=duration,
+                output_format=output_format,
+            )
+            media_bytes = result["bytes"]
+            mime_type = result["mime_type"]
+            file_name = result["file_name"]
+            output_type = "3d_animation"
+        else:
+            media_bytes = await run_in_threadpool(run_video_generation, prompt)
+            mime_type = "video/mp4"
+            file_name = "FireMotion-video.mp4"
+            output_type = "video"
+
+        if not isinstance(media_bytes, bytes) or not media_bytes:
+            raise RuntimeError("The provider returned an empty result")
+        max_bytes = 30 * 1024 * 1024
+        if len(media_bytes) > max_bytes:
+            raise HTTPException(status_code=502, detail="The generated file exceeds the FireMind response limit")
+
+        settle_reservation(identity, reservation_id, success=True, db_path=FIREMIND_USAGE_DB)
+        consumed = True
+        snapshot = get_usage_snapshot(identity, FIREMIND_USAGE_DB)
+        return JSONResponse(
+            status_code=200,
+            content={
+                "object": "firemind.generated_animation",
+                "type": output_type,
+                "model": model_id,
+                "format": output_format,
+                "mime_type": mime_type,
+                "file_name": file_name,
+                "content_base64": base64.b64encode(media_bytes).decode("ascii"),
+                "quota": {
+                    "limit": snapshot["features"][feature]["limit"],
+                    "used": snapshot["features"][feature]["used"],
+                    "remaining": snapshot["features"][feature]["remaining"],
+                },
+                "storage": "not_persisted_by_gateway",
+            },
+        )
+    except HTTPException:
+        if not consumed:
+            settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
+        raise
+    except (MotionProviderNotConfigured, MediaProviderNotConfigured) as exc:
+        if not consumed:
+            settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
+        raise HTTPException(status_code=503, detail="The selected FireMotion provider is not configured") from exc
+    except (MotionProviderError, ValueError) as exc:
+        if not consumed:
+            settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
+        raise HTTPException(status_code=502, detail=str(exc)[:180]) from exc
+    except Exception as exc:
+        if not consumed:
+            settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
+        raise HTTPException(status_code=502, detail="The FireMotion provider could not complete generation") from exc
