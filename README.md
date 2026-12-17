@@ -104,7 +104,7 @@ No HF_TOKEN, Replicate token, provider account, per-request credit or billing se
 
 The Android app has a separate Animation entry point. Its Blockbench editor bundle is built from its upstream tag v5.2.4 in the Android CI workflow and packaged under android/app/src/main/assets/blockbench/. The Android WebView loads that bundle from the app's local assets origin, so the editor itself does not require a remote editor server at runtime. External web requests from the editor are blocked by the embedded WebView.
 
-Blockbench is distributed as a separate, unmodified GPL-3.0-or-later component. The APK includes its license and build notice; the corresponding upstream source is available at https://github.com/JannisX11/blockbench/tree/v5.2.4. This integration is an editor foundation, not an AI animation generator. The separate FireMotion service renders a constrained procedural 3D scene on the self-hosted backend and can export an editable Blender project ZIP.
+Blockbench is distributed as a separate, unmodified GPL-3.0-or-later component. The APK includes its license and build notice; the corresponding upstream source is available at https://github.com/JannisX11/blockbench/tree/v5.2.4. This integration is an editor foundation, not an AI animation generator. The separate FireMotion service uses the server-side SprongMotion-14M CPU motion model, retargets its body motion in Blender, and can export an editable Blender project ZIP with a native animated Blockbench `.bbmodel`.
 
 
 ## Self-hosted FireMotion 3D Studio
@@ -115,7 +115,9 @@ The Animation Studio now presents one FireMotion entry. The backend automaticall
 - Scenario editor: up to 8000 characters of plain text, split into up to 24 shots with scene headings, action descriptions and dialogue.
 - The shot planner chooses per-scene action, environment, expression and camera framing. Blender uses timeline camera markers for cuts, procedural forest/city/lab/village/cave/space dressing and subtitle captions.
 - Built-in actions include walking, running, jumping, waving, pointing, dancing, clapping, reacting, turning, looking and presenting.
-- Project ZIP: includes MP4, an editable Blender scene with rig and motion keys, a static OBJ/MTL character-mesh copy for Blockbench, and the storyboard JSON.
+- Project ZIP: includes MP4, an editable Blender scene with the complete rig and scene timeline, a native animated Blockbench `.bbmodel` with an editable 11-bone voxel rig and sampled keyframes (up to 60 seconds at 12 fps), a static OBJ/MTL mesh copy, and storyboard JSON.
+- Blockbench and Blender serve different roles: use the native `.bbmodel` to edit the character rig and movement in Blockbench; use the `.blend` file for the full-quality mesh, environments, props, cameras, lighting and complete timeline.
+- SprongMotion-14M is a CPU body-motion model, not an image or text-to-video generator. Its 33.3 MB weights and native runtime stay on the FireMind server; the Android app downloads only the finished MP4 or project archive.
 - Safety: FM01–FM45 plus age-appropriate checks, a restricted asset/action allowlist, no uploads or executable scripts, ffprobe validation, a persistent authenticated job queue, streaming downloads and temporary-workspace cleanup. Finished files are retained for 7 days.
 - Blender runs in the backend container. The Android phone is only the screenplay/job/download interface.
 - The current renderer still uses one stylized mascot and fixed procedural assets. It is not generative video AI and does not yet match professional creator animation quality. It now creates a per-script storyboard, multiple virtual-camera cuts, basic scene dressing, simple expressions and dialogue captions. Full custom characters, a cast of independently acting characters, high-detail environments, voice/music, audio-synced lip-sync, advanced physics and professional editing are not implemented. Use the included Blender project for further manual work.
