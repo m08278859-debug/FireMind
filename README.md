@@ -14,11 +14,14 @@ FireMind is an Android chat client for the Fire 1 GGUF model and a separately ho
 
 ## Fire 1 and FireMotion
 
-- **Fire 1** is the universal text/coding assistant.
-- **FireMotion** is a separate animation studio with one user-facing entry. It automatically chooses an internal 3D motion or video engine according to the requested export format; the user does not select provider models.
-- The 3D motion path uses Kimodo by default. Paid Uthana auto-routing requires two explicit server-operator switches. MP4 requests use the configured hosted video renderer.
-- The FireMotion screen adds director-style prompt guidance and sequential motion-segment timing. The current model adapters produce short skeletal motion or video clips, not complete edited films.
-- Generated visual files remain blocked until an independently validated visual moderation stage can inspect images, video frames, and 3D assets. The router cannot bypass this gate.
+- **Fire 1** is the universal text/coding assistant. It routes to the operator's own llama.cpp worker; the included Qwen2.5-Coder-0.5B model is small and coding-focused.
+- **FireMotion** is a separate creator-animation studio. The Android app sends prompts to the FireMind backend; Blender renders on that server, not on the phone and not on other users' devices.
+- The previous paid Replicate Kimodo/Uthana and Hugging Face Inference Providers video integrations have been removed from the current runtime.
+- FireMotion produces a constrained procedural 3D mascot scene with fixed safe gestures, camera movement, stage lighting and title graphics. It exports MP4 or a ZIP containing MP4, an editable Blender project and storyboard.
+- This is not a generative AI animator or a professional animation replacement. It does not create custom realistic characters, facial acting/lip-sync, voice, music, physics, arbitrary environments or SFM projects.
+- No per-request AI-provider credits are used. The server still consumes CPU, memory, electricity and hosting resources.
+
+
 
 ## Security implemented
 
@@ -36,14 +39,17 @@ These 45 rules are transparent heuristic checks, **not** 45 independent ML model
 
 ## Not implemented or deliberately disabled
 
-- Six third-party cloud safety models: disabled. No chat prompts are sent to external moderation providers.
-- P2P discovery and distributed inference: not implemented. The model connector can route to manually configured private workers, but there is no peer discovery, worker authentication or NAT traversal.
-- Public file-upload endpoint: not implemented. A temporary staging primitive exists with cleanup tests, but no file format processor is exposed.
-- Image/video provider adapters exist, but all generated-media routes fail closed because FireMind does not yet have a validated visual moderation model. Prompts are screened, but generated pixels and frames are not independently reviewed; no image/video bytes are returned until that gap is closed.
-- Deep reasoning is not connected. Image and video generation reserve/consume their 59-per-installation quotas on successful provider output and refund a reserved slot if the provider fails.
-- No production inference host is provisioned.
+- Six third-party cloud safety models: disabled. No chat prompts are silently forwarded to additional moderation providers.
+- P2P discovery and distributed inference: not implemented and not part of the current single-server design.
+- Public file-upload endpoint: not implemented. FireMotion does not accept user media or user scripts.
+- Standalone image generation and arbitrary video-provider generation: disabled. All metered image/video inference adapters and their credentials have been removed.
+- FireMotion's restricted renderer is available only when Blender and ffprobe exist on the backend, the request passes FM01–FM45 and age-appropriate filters, and the production release gate is open. The renderer uses built-in safe presets only and validates the MP4 container after rendering.
+- Deep reasoning is not connected. Image/video quota counters remain visible for compatibility but those services are not active.
+- No production inference host is provisioned. The repository is a self-hosted prototype, not a free hosted server.
 
-Third-party safety models and P2P nodes require additional data recipients, processing locations, contracts, retention review and a documented legal basis. They remain off rather than silently disclosing user chats.
+The 45 rules are deterministic heuristic checks, not 45 independent ML models or a guarantee of safety. They can miss paraphrases and over-block harmless text. FireMotion's restricted asset path reduces risk by not accepting arbitrary visual assets; it is not a general-purpose visual moderation model.
+
+
 
 ## Privacy and legal review
 
@@ -62,14 +68,16 @@ The repository is a prototype and is not certified or declared legally compliant
 ## Local/self-hosted test
 
 1. Copy .env.example to .env.
-2. Replace the example API key with a unique random secret of at least 32 characters.
-3. Ensure MODEL_URL points to the exact public GGUF file, or set HF_TOKEN server-side if needed.
-4. Keep FIREMIND_ENV=production for normal operation; inference will remain blocked by the release gate.
-5. For a private localhost-only developer test, explicitly set FIREMIND_ENV=development in .env and keep port 8000 bound to 127.0.0.1. Never expose development mode to the internet.
-6. Run docker compose up --build.
-7. Do not expose port 8000 directly. Any public test requires an adult project owner and completed legal/security review.
+2. Replace the example API key and HMAC pepper with unique random secrets of at least 32 characters.
+3. Keep MODEL_URL pointed at the public Fire 1 GGUF in Hugging Face; HF_TOKEN is not required for this public model.
+4. Keep FIREMIND_ENV=production for normal operation; inference remains disabled by the release gate until an adult operator completes review.
+5. For a private localhost-only developer test, set FIREMIND_ENV=development and keep port 8000 bound to 127.0.0.1. Never expose development mode to the internet.
+6. Run docker compose up --build. The backend image installs Blender, ffmpeg and ffprobe for FireMotion.
+7. Do not expose port 8000 directly. Any public test requires an adult project owner and completed privacy/security review.
 
-The Oracle bootstrap uses production mode, where inference remains blocked until the project passes its release review. Do not change the release flag to bypass legal/security review.
+FireMotion is free of paid inference APIs but still needs a server with CPU/RAM. GitHub does not provide a production inference host.
+
+
 
 ## Third-party model
 
@@ -85,13 +93,12 @@ This is per-installation accounting, not verified per-person accounting. Reinsta
 The quota reservation helpers are ready for generation services to reserve a slot before work and commit or refund it after completion. Deep reasoning and image/video generation are not connected in this build. Their displayed remaining counts therefore do not decrease yet. Do not market these features as available until their providers, server endpoints, abuse controls, and tests are completed.
 
 
-## Image and video generation
+## Image and standalone video generation
 
-The backend contains POST /v1/generations/image and POST /v1/generations/video routes and provider adapters. At present, both routes return HTTP 503 before calling a provider because generated visual output is not independently safety-reviewed. Do not treat the provider's own moderation, MIME type, or file signature as a visual safety review.
+The former Hugging Face Inference Providers image/video integrations were removed. The retained API endpoints fail closed and do not call a paid provider. The current FireMotion MP4 is rendered by Blender using built-in procedural scenes; it is not text-to-video AI.
 
-Set a fine-grained HF_TOKEN only on the server, with Hugging Face's "Make calls to Inference Providers" permission. Never include it in the Android APK or repository. Provider use consumes credits. Hugging Face currently lists no monthly Inference Providers credits for free accounts, so the responsible adult project operator must check available credits and set a spending cap before enabling it. The app must not be used to configure billing or purchase credits by a minor.
+No HF_TOKEN, Replicate token, provider account, per-request credit or billing setup is used by FireMotion. The self-hosted backend still has normal infrastructure costs.
 
-The media prompts are sent to the selected external inference provider. Generated media is returned from memory and not stored by the FireMind gateway. Provider infrastructure may process requests under its own terms. The gateway applies local prompt screening, but this is not a guarantee that every generated image or video is safe. The production release gate remains closed until the responsible adult completes the security/privacy review. This repository does not activate that gate automatically.
 
 
 ## On-device animation editor
@@ -109,30 +116,22 @@ The repository retains an experimental local text-to-image screen based on stabl
 
 The repository also retains the earlier SprongMotion-14M Android prototype and its native runtime. It downloads a 33.3 MB model file and is no longer launched from the current Animation Studio hub. The current hub routes users to Cloud FireMotion instead.
 
-## Cloud FireMotion
+## Self-hosted FireMotion 3D Studio
 
-The current Animation Studio hub opens a separate cloud module. Its model weights are not downloaded to Android.
+The Animation Studio now presents one FireMotion entry. The backend automatically uses its local Blender renderer; there are no individual provider model choices.
 
-- Kimodo text-to-motion is hosted through Replicate and returns animated 3D skeletal motion as GLB or BVH.
-- Uthana Diffusion v2 is an optional paid Replicate model that returns a rigged biped animation as GLB or FBX. It is disabled by default and requires an explicit server-operator setting; the model provider lists per-output pricing, which must be reviewed by the adult operator before any enablement.
-- Wan 2.2 uses the existing Hugging Face Inference Providers video route and returns MP4. MP4 is a rendered clip, not editable 3D keyframes.
-- Blender can import GLB/BVH for review and retargeting. The result still needs a suitable target rig and manual animation cleanup.
-- Blockbench remains bundled as an editor; compatible files must be imported manually. Arbitrary rig retargeting is not implemented.
-- Direct Source Filmmaker project export is not implemented.
+- Output: MP4 at 1280×720 and 24 fps, 2–8 seconds.
+- Project ZIP: includes the MP4, an editable Blender scene and storyboard JSON.
+- Built-in scenes: studio, gaming, podcast, stage and outdoor.
+- Built-in neutral actions: presenting, greeting/waving, walking, dancing, nodding, turning and clapping. Up to four recognized actions can be sequenced.
+- Safety: FM01–FM45 plus age-appropriate checks, a restricted scene/action allowlist, no uploads or arbitrary scripts, ffprobe validation, bounded files and temporary-file cleanup.
+- Blender runs in the backend container. The Android phone is only the prompt/download interface.
+- The current renderer uses one stylized mascot and fixed assets. It is not generative AI and does not provide detailed custom character creation, facial acting, lip-sync, voice/music, complex interactions or professional editing. Use the included Blender project for further manual work.
+- Blockbench is still an optional editor; it is not the FireMotion render engine. Direct Source Filmmaker export is not supported.
 
-The Kimodo deployment is an unofficial community deployment of NVIDIA Kimodo, not an official NVIDIA-operated service. It generates skeletal motion, not finished characters, facial acting, or complete scenes. Uthana Diffusion v2 is an optional paid model that outputs a rigged biped clip; it still does not generate facial animation or scene physics. Neither model guarantees professional quality on every prompt. Production polish still requires rig validation, retargeting, contact correction, timing, arcs, staging, and animator review.
+The former hosted integrations for Kimodo, Uthana and Wan were retired. No Replicate or Hugging Face inference credentials are accepted or needed. See FIREMOTION_CLOUD.md and MODEL_CREDITS.md.
 
-Server-only configuration:
-- `REPLICATE_API_TOKEN` enables Kimodo.
-- `FIREMOTION_UTHANA_ENABLED=1` explicitly enables the optional paid Uthana model; it defaults to `0`.
-- `HF_TOKEN` enables the existing Wan video route.
-- Provider requests may consume credits. Only the responsible adult project operator should manage provider accounts, credits, and server secrets. Tokens must never be embedded in the APK or committed to Git.
 
-FireMotion API routes:
-- `GET /v1/animation/models`
-- `POST /v1/animation/generate`
-
-The API enforces installation quotas, request rate limits, output size checks, provider download URL restrictions, and local prompt screening. The gateway returns generated bytes without persisting them itself; the external provider may process requests under its own terms. The production inference gate remains closed pending privacy, security, provider-terms, and deployment review. See `FIREMOTION_CLOUD.md` and `MODEL_CREDITS.md`.
 
 ## Android support
 
@@ -141,6 +140,10 @@ The native experimental runtimes use POSIX spawn support from Android API 28; th
 
 ## Shared model safety update
 
-The shared backend/safety_pipeline.py is used by the universal text model, both 3D motion models (Kimodo and Uthana), Wan video and image prompts. It applies the original FM01–FM45 filters plus additional age-appropriate restrictions. The universal model's generated text is checked again before it is returned.
+The shared backend/safety_pipeline.py is used by Fire 1 and FireMotion. All user chat input, client-supplied chat history and Fire 1 text output are checked by the 45 deterministic FM01–FM45 rules plus supplemental age-appropriate restrictions.
 
-Generated image, video and 3D animation files remain fail-closed. Prompt screening cannot verify actual frames, textures or embedded media, and there is no validated visual moderation model integrated yet. The public release gate remains closed; generation endpoints do not return unreviewed media, even in development mode. See SHARED_SAFETY_PIPELINE.md.
+FireMotion prompts pass through the same shared checks. Its output path is deliberately constrained to built-in scene assets and fixed neutral actions; it does not accept imported images, videos, arbitrary models, scripts or user-supplied on-screen text. After rendering, ffprobe verifies codec, dimensions, frame rate, duration and file bounds. This restricted generator path is not a general visual moderation model and does not make arbitrary third-party visual files safe.
+
+Standalone image and hosted video generation remain disabled. The production inference gate remains closed pending deployment, privacy and security review. See SHARED_SAFETY_PIPELINE.md.
+
+
