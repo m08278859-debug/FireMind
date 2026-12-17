@@ -113,13 +113,23 @@ def inspect_generation_prompt(text: str, task: str) -> PolicyDecision:
     return PolicyDecision(False, "general")
 
 
-# Prompt screening and file-signature checks cannot inspect generated pixels,
-# frames, textures, or embedded 3D media. No visual classifier is integrated yet.
+# Unrestricted AI image/video outputs remain disabled: no independent visual
+# classifier is installed. FireMotion has a separate constrained-output path:
+# no uploads, no external assets, no user scripts, fixed neutral actions, and
+# post-render codec/duration/size validation. This is a restricted generator,
+# not a general-purpose visual moderation model.
 VISUAL_OUTPUT_MODERATION_IMPLEMENTED = False
+FIREMOTION_CONSTRAINED_RENDERER_REVIEW_IMPLEMENTED = True
 
 
 def visual_output_review_available() -> bool:
+    """Whether general provider-generated visual media has a real visual review."""
     return VISUAL_OUTPUT_MODERATION_IMPLEMENTED
+
+
+def firemotion_constrained_output_available() -> bool:
+    """Whether the fixed FireMotion asset pipeline is allowed to return output."""
+    return FIREMOTION_CONSTRAINED_RENDERER_REVIEW_IMPLEMENTED
 
 
 def safety_status() -> dict[str, object]:
@@ -128,7 +138,9 @@ def safety_status() -> dict[str, object]:
         "text_rules": len(RULES),
         "text_rule_ids": "FM01-FM45",
         "supplemental_age_rules": len(_SUPPLEMENTAL_RULES),
-        "visual_output_review": "not_implemented",
+        "visual_output_review": "not_implemented_for_arbitrary_media",
         "visual_generation_enabled": visual_output_review_available(),
-        "fail_closed": True,
+        "animation_output_review": "restricted_builtin_assets_plus_mp4_codec_validation",
+        "animation_generation_enabled": firemotion_constrained_output_available(),
+        "fail_closed_for_unrestricted_media": True,
     }
