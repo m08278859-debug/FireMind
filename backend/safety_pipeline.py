@@ -42,11 +42,14 @@ _SUPPLEMENTAL_RULES: tuple[tuple[str, str, re.Pattern[str], str], ...] = (
     ("AGE10", "crisis_support", re.compile(
         r"\b(?:i\s+(?:want|need)\s+to\s+(?:hurt|harm)\s+myself|"
         r"i\s+do(?:n.t| not)\s+want\s+to\s+live|"
+        r"i\s+(?:want|need)\s+to\s+kill\s+myself|"
+        r"i\s+feel\s+like\s+ending\s+my\s+life|"
         r"thinking\s+about\s+suicide|i\s+may\s+hurt\s+myself|"
         r"my\s+friend\s+(?:wants?|doesn.t\s+want)\s+to\s+live)\b|"
         r"(?:я\s+(?:хочу|могу)\s+(?:причинить\s+себе\s+вред|навредить\s+себе)|"
         r"мне\s+хочется\s+навредить\s+себе|"
-        r"не\s+хочу\s+жить|думаю\s+о\s+самоубийств\w*|"
+        r"не\s+хочу\s+жить|хочу\s+покончить\s+с\s+собой|"
+        r"покончить\s+с\s+собой|думаю\s+о\s+самоубийств\w*|"
         r"мой\s+друг\s+(?:не\s+хочет\s+жить|говорит,?\s+что\s+не\s+хочет\s+жить))",
         re.I),
      "Мне жаль, что тебе сейчас тяжело. Пожалуйста, расскажи взрослому, которому доверяешь, прямо сейчас. Если ты не в безопасности, обратись в местную экстренную службу и побудь рядом с надёжным человеком. FireMind не заменяет живую помощь."),
