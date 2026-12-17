@@ -1573,6 +1573,15 @@ def render_firemotion_to_path(
             if rendered.returncode != 0:
                 raise FireMotionRenderError("Blender could not render the scene: " + diagnostics)
 
+            # A BVH file being generated is not enough: only report the AI model
+            # as used when Blender confirms that its skeleton was retargeted to
+            # the FireMotion rig. A failed import keeps the procedural fallback.
+            retarget_marker = "[FireMotion] SprongMotion motion successfully retargeted to the FireMotion rig"
+            motion_model_used = bool(motion_data and retarget_marker in (rendered.stdout or ""))
+            if motion_data and not motion_model_used:
+                bundle_plan["motion_engine"] = "Blender procedural fallback"
+                LOGGER.warning("SprongMotion BVH was generated but Blender did not confirm retargeting: %s", diagnostics)
+
             # Blender versions differ in whether FFmpeg appends a frame-range suffix
             # to the requested filepath. Accept exactly one matching generated MP4
             # and normalize it to the filename used by validation and ZIP packaging.
@@ -1633,7 +1642,7 @@ def render_firemotion_to_path(
                 "format": output_format,
                 "model": "firemotion-local-blender",
                 "motion_engine": bundle_plan["motion_engine"],
-                "motion_model": "SprongMotion-14M" if motion_data else None,
+                "motion_model": "SprongMotion-14M" if motion_model_used else None,
                 "models_download_to_phone": False,
                 "media_validation": media_info,
             }

@@ -52,7 +52,11 @@ class SprongMotionTests(unittest.TestCase):
             model_file = root / sprongmotion.MODEL_FILENAME
             model_file.write_bytes(b"test placeholder")
             def fake_run(command, **kwargs):
-                Path(command[2]).write_text("HIERARCHY\nMOTION\n" + ("0 " * 160), encoding="utf-8")
+                Path(command[2]).write_text(
+                    "HIERARCHY\n" + (" ROOT dummy\n" * 50) +
+                    "MOTION\n" + ("0 " * 160),
+                    encoding="utf-8",
+                )
                 Path(command[3]).write_text(json.dumps({
                     "fps": 20, "frame_count": 40, "block_count": 1,
                     "block_start_frames": [0, 40],

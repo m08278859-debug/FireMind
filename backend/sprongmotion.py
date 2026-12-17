@@ -243,8 +243,11 @@ def prepare_motion_bvh(plan: dict[str, Any], workdir: Path) -> dict[str, Any] | 
             raise SprongMotionUnavailable("The CPU motion model did not return a complete BVH timeline")
         if bvh_path.stat().st_size < 256 or bvh_path.stat().st_size > 64 * 1024 * 1024:
             raise SprongMotionUnavailable("The generated BVH file is outside the permitted size range")
-        header = bvh_path.read_text(encoding="utf-8", errors="strict")[:256]
-        if "HIERARCHY" not in header or "MOTION" not in header:
+        # A BVH contains a hierarchy section for every joint before the MOTION
+        # marker. The complete header can easily exceed 256 bytes for 22 joints.
+        with bvh_path.open("r", encoding="utf-8", errors="strict") as handle:
+            header = handle.read(64 * 1024)
+        if not header.lstrip().startswith("HIERARCHY") or "\nMOTION" not in header:
             raise SprongMotionUnavailable("The generated motion file is not a valid BVH")
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         starts = metadata.get("block_start_frames")
