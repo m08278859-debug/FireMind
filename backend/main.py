@@ -46,6 +46,7 @@ FIREMIND_ID_PEPPER = os.getenv("FIREMIND_ID_PEPPER", "").strip()
 FIREMIND_USAGE_DB = os.getenv("FIREMIND_USAGE_DB", "/data/usage.sqlite3").strip()
 FIREMIND_P2P_ENABLED = os.getenv("FIREMIND_P2P_ENABLED", "0").strip() == "1"
 FIREMIND_P2P_ENROLLMENT_TOKEN = os.getenv("FIREMIND_P2P_ENROLLMENT_TOKEN", "").strip()
+FIREMIND_P2P_ADMIN_TOKEN = os.getenv("FIREMIND_P2P_ADMIN_TOKEN", "").strip()
 # Deliberate release gate: this remains false until the complete security core,
 # privacy review, and deployment audit are actually implemented and verified.
 PUBLIC_INFERENCE_APPROVED = False
@@ -563,11 +564,14 @@ async def p2p_register_worker(
 
 
 def _require_p2p_admin(authorization: str | None) -> None:
-    if not FIREMIND_P2P_ENROLLMENT_TOKEN or len(FIREMIND_P2P_ENROLLMENT_TOKEN) < 32:
+    if not FIREMIND_P2P_ADMIN_TOKEN or len(FIREMIND_P2P_ADMIN_TOKEN) < 32:
         raise HTTPException(status_code=503, detail="P2P admin authorization is not configured")
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="P2P admin token is required")
-    if not enrollment_token_matches(authorization[7:].strip(), FIREMIND_P2P_ENROLLMENT_TOKEN):
+    if not hmac.compare_digest(
+        authorization[7:].strip().encode("utf-8"),
+        FIREMIND_P2P_ADMIN_TOKEN.encode("utf-8"),
+    ):
         raise HTTPException(status_code=401, detail="P2P admin token is invalid")
 
 
