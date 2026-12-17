@@ -302,10 +302,11 @@ class GatewaySecurityTests(unittest.TestCase):
                 json={"prompt": "A simple geometric blue flower"},
             )
         self.assertEqual(response.status_code, 502)
-        snapshot = self.client.get(
-            "/v1/usage",
-            headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
-        ).json()
+        with patch("main.FIREMIND_API_KEY", VALID_KEY):
+            snapshot = self.client.get(
+                "/v1/usage",
+                headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
+            ).json()
         self.assertEqual(snapshot["features"]["image_generation"]["remaining"], 59)
 
     def test_media_generation_requires_authentication_and_installation_id(self):
