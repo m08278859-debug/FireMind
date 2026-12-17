@@ -1,59 +1,39 @@
 # FireMotion cloud studio
 
-FireMotion is a separate generation module in the Android app. It does not replace Fire 1 and does not download the animation model weights to the phone. The Android app sends a prompt to the FireMind API; the API calls the configured provider and returns a file for the user to save.
+FireMotion is the hosted 3D motion/video subsystem in the Android app. It does not replace Fire 1 and does not download the animation model weights to the phone. The Android app sends prompts to the FireMind API.
 
-## Available cloud engines
+## Models
 
 ### Kimodo text-to-motion
-
-- Provider model: `sprited/kimodo` on Replicate.
-- Pinned version: `17111248e89aa145d768cc1e5f7baae228f69d854b996b860becfee287379545`.
+- Provider model: \`sprited/kimodo\` on Replicate.
+- Pinned version: \`17111248e89aa145d768cc1e5f7baae228f69d854b996b860becfee287379545\`.
 - Exports: GLB and BVH.
-- Typical path: text prompt → skeleton motion → GLB/BVH → import and retarget in Blender.
-- This is an unofficial community deployment of NVIDIA Kimodo, not an official NVIDIA-hosted API. Its output is skeletal motion, not a fully modeled/textured character or a finished film. Real character rigs need inspection and retargeting. The service documentation also notes that generated motion may not follow every part of a prompt.
+- Generates skeletal motion, not a fully modeled/textured character or finished film.
 
 ### Uthana Diffusion v2 (optional, paid)
- 
-- Model: `uthana/text-to-motion-diffusion-v2` on Replicate.
+- Model: \`uthana/text-to-motion-diffusion-v2\` on Replicate.
 - Outputs: GLB or FBX with a rigged biped character.
-- Output is body motion only; it does not create facial animation or simulate scene physics/prop contact.
-- It is disabled by default. The server operator must explicitly set `FIREMOTION_UTHANA_ENABLED=1`.
-- Replicate currently lists this model as paid per output. The adult server operator must check current terms and cost before enabling it; the Android app has no billing controls.
+- Produces body motion only; no facial animation or scene physics.
+- Disabled by default; enabling it requires a responsible adult server operator to review current terms and cost.
 
 ### Wan 2.2 video
+- Provider: Hugging Face Inference Providers.
+- Output: MP4 video, not editable keyframes or a Blender scene.
 
-- Provider: Hugging Face Inference Providers (configured through the existing video-generation path).
-- Output: MP4 video.
-- This is a rendered video clip, not editable keyframes, a rig, or a Blender scene.
+## Shared safety pipeline
 
-## Server configuration
+All universal-text, Kimodo, Uthana, Wan, and image-generation prompts pass the same FM01–FM45 deterministic local rules. Supplemental age-appropriate restrictions also block explicit sexual content, sexual exploitation, graphic violence, self-harm instructions/depictions, dangerous challenges, deepfakes, weapon/explosive generation, substance promotion, and extremist recruitment/propaganda. The universal text model's response is checked again before it reaches the app.
 
-Only the server may store provider secrets:
+**Generated-media safety limitation:** prompt screening cannot inspect the actual pixels or animation stored in generated files. FireMind does not yet have an independently validated visual moderation model. Consequently all image, video and 3D animation endpoints fail closed and do not return generated files until visual moderation is implemented and tested. A provider's own filters, output filenames, MIME types and file signatures are not sufficient proof that the content is safe.
 
-- `REPLICATE_API_TOKEN` — enables Kimodo text-to-motion.
-- `HF_TOKEN` — enables the existing Wan video route through Hugging Face Inference Providers.
-- `FIREMOTION_KIMODO_VERSION` — optional version override; by default the version above is pinned.
+## Server and provider security
+- Provider tokens remain server-side only; never embed them in the APK or commit them to Git.
+- Hosted providers may process prompts and metadata under their own terms. Do not claim that external providers cannot see prompts.
+- Request limits, quotas, output bounds, URL allowlists and file-signature checks are defense-in-depth, not a content-safety guarantee.
+- The production release gate remains closed pending privacy, provider-terms, security, deployment and adult-owner review.
 
-Never put either provider token in the Android app, a Git commit, or a public issue. Provider requests can consume paid credits. Since this project is being developed by a minor, any provider account, credits, billing, and public deployment must be managed by the responsible adult project operator. The app does not set up billing or buy credits.
-
-## API
-
-- `GET /v1/animation/models` returns the configured models and their availability.
-- `POST /v1/animation/generate` accepts `model`, `prompt`, `duration_seconds`, and `output_format`.
-- `kimodo-3d` supports `glb` or `bvh`; optional `uthana-3d` supports `glb` or `fbx`; `wan-video` supports `mp4`.
-- The gateway applies request limits, per-installation quotas, local prompt checks, a bounded generation duration, an output size limit, and provider-output URL allowlisting.
-- Generated bytes are returned to the Android client and are not persisted by the FireMind gateway. Provider systems may process and retain requests under their own terms.
-
-## Production gate
-
-The public inference release gate remains closed in `backend/main.py`. This is intentional: the server must pass privacy, retention, access-control, provider-terms, abuse-control, and deployment review before public generation is enabled. Adding a token alone does not open the gate.
-
-## Editor compatibility
-
-- Blender can import GLB, BVH, and FBX; the animation still needs validation and retargeting to the intended rig.
-- Blockbench is bundled as an editor in the Android app. The user must import compatible files manually; automatic rig retargeting into arbitrary Blockbench projects is not implemented.
-- Source Filmmaker export is not implemented. FireMotion does not claim to produce Source DMX/SMD projects.
-
-## Quality scope
-
-Kimodo can create useful starting motion, but it cannot guarantee professional animation on every prompt. Production-quality animation still needs a suitable character rig, clean foot contact, correct timing, arcs, weight, hand poses, transitions, facial acting, camera staging, and a final animator review. Those cleanup and authoring stages are not yet automated by FireMind.
+## Known capability limits
+- Kimodo and Uthana create skeletal/rigged motion, not finished cinematic scenes or guaranteed professional animation.
+- Blender can import GLB/BVH/FBX, but retargeting and cleanup still need review.
+- Blockbench is an editor; automatic arbitrary-rig retargeting is not implemented.
+- Direct Source Filmmaker project export is not implemented.
