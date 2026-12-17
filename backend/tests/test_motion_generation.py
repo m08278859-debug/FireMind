@@ -1,0 +1,46 @@
+import os
+import unittest
+from unittest.mock import patch
+
+from motion_generation import (
+    DEFAULT_KIMODO_VERSION,
+    _collect_file_urls,
+    _safe_api_url,
+    blocked_motion_prompt_reason,
+    motion_configuration_status,
+)
+
+
+class MotionGenerationTests(unittest.TestCase):
+    def test_provider_is_disabled_without_server_token(self):
+        with patch.dict(os.environ, {"REPLICATE_API_TOKEN": ""}, clear=False):
+            self.assertFalse(motion_configuration_status()["configured"])
+
+    def test_provider_is_configured_with_server_token(self):
+        with patch.dict(os.environ, {"REPLICATE_API_TOKEN": "server-only-test-token"}, clear=False):
+            status = motion_configuration_status()
+            self.assertTrue(status["configured"])
+            self.assertEqual(status["version"], DEFAULT_KIMODO_VERSION)
+
+    def test_neutral_motion_prompt_is_allowed(self):
+        self.assertIsNone(blocked_motion_prompt_reason("A person walks slowly and waves hello."))
+
+    def test_non_neutral_action_prompt_is_blocked(self):
+        self.assertIsNotNone(blocked_motion_prompt_reason("A person performs an unsafe action."))
+
+    def test_prediction_poll_url_must_be_replicate_api(self):
+        self.assertTrue(_safe_api_url("https://api.replicate.com/v1/predictions/abc"))
+        self.assertFalse(_safe_api_url("http://api.replicate.com/v1/predictions/abc"))
+        self.assertFalse(_safe_api_url("https://example.com/v1/predictions/abc"))
+
+    def test_output_url_collection_walks_nested_payloads(self):
+        urls = _collect_file_urls({
+            "result": [{"url": "https://replicate.delivery/file.glb"}],
+            "metadata": {"preview": "https://replicate.delivery/preview.mp4"},
+        })
+        self.assertEqual(len(urls), 2)
+        self.assertIn("https://replicate.delivery/file.glb", urls)
+
+
+if __name__ == "__main__":
+    unittest.main()
