@@ -524,17 +524,32 @@ try:
 except Exception:
     pass
 
-# Subtle compositor glow on neon elements.
-scene.use_nodes = True
-nodes = scene.node_tree.nodes
-nodes.clear()
-render_layers = nodes.new("CompositorNodeRLayers")
-glare = nodes.new("CompositorNodeGlare")
-glare.glare_type = "FOG_GLOW"
-glare.quality = "MEDIUM"
-composite = nodes.new("CompositorNodeComposite")
-scene.node_tree.links.new(render_layers.outputs["Image"], glare.inputs["Image"])
-scene.node_tree.links.new(glare.outputs["Image"], composite.inputs["Image"])
+# Subtle compositor glow on neon elements. Blender 5.0 moved the
+# compositor node tree to its own data-block; keep a compatibility path for 4.x.
+if hasattr(scene, "compositing_node_group"):
+    compositor_tree = bpy.data.node_groups.new("FireMotion Compositor", "CompositorNodeTree")
+    scene.compositing_node_group = compositor_tree
+    render_layers = compositor_tree.nodes.new(type="CompositorNodeRLayers")
+    glare = compositor_tree.nodes.new(type="CompositorNodeGlare")
+    glare.glare_type = "FOG_GLOW"
+    glare.quality = "MEDIUM"
+    group_output = compositor_tree.nodes.new(type="NodeGroupOutput")
+    compositor_tree.interface.new_socket(
+        name="Image", in_out="OUTPUT", socket_type="NodeSocketColor"
+    )
+    compositor_tree.links.new(render_layers.outputs["Image"], glare.inputs["Image"])
+    compositor_tree.links.new(glare.outputs["Image"], group_output.inputs["Image"])
+else:
+    scene.use_nodes = True
+    compositor_tree = scene.node_tree
+    compositor_tree.nodes.clear()
+    render_layers = compositor_tree.nodes.new("CompositorNodeRLayers")
+    glare = compositor_tree.nodes.new("CompositorNodeGlare")
+    glare.glare_type = "FOG_GLOW"
+    glare.quality = "MEDIUM"
+    composite = compositor_tree.nodes.new("CompositorNodeComposite")
+    compositor_tree.links.new(render_layers.outputs["Image"], glare.inputs["Image"])
+    compositor_tree.links.new(glare.outputs["Image"], composite.inputs["Image"])
 
 # Cinematic shot list: marker-driven camera cuts, controlled dolly moves,
 # scene dressing changes and authored dialogue captions.
