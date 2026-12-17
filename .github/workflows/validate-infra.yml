@@ -1,0 +1,45 @@
+name: Validate FireMind deployment
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install YAML validator
+        run: python -m pip install --disable-pip-version-check PyYAML
+
+      - name: Check shell and Python syntax
+        run: |
+          bash -n infra/oracle/bootstrap.sh
+          python -m py_compile infra/download_model.py
+
+      - name: Validate deployment YAML
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+
+          for path in (Path("docker-compose.yml"), Path("infra/oracle/cloud-init.yaml")):
+              with path.open(encoding="utf-8") as file:
+                  value = yaml.safe_load(file)
+              if not isinstance(value, dict):
+                  raise SystemExit(f"{path} did not parse into a YAML mapping")
+              print(f"OK: {path}")
+          PY
