@@ -29,3 +29,6 @@ A provider's internal moderation, MIME type, filename, and valid file signature 
 - Supplemental restrictions also use deterministic patterns and can over-block harmless requests.
 - No external safety-model provider is enabled.
 - This is not a certification or legal-compliance guarantee.
+
+
+A separate crisis-support detection responds supportively to direct user disclosures that they may be unsafe, encourages contacting a trusted adult immediately, and points to local emergency services when there is immediate danger. It does not provide self-harm methods or descriptions.
