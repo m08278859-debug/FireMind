@@ -29,7 +29,7 @@ These 45 rules are transparent heuristic checks, **not** 45 independent ML model
 ## Not implemented or deliberately disabled
 
 - Six third-party cloud safety models: disabled. No chat prompts are sent to external moderation providers.
-- P2P discovery and distributed inference: not implemented. The model connector can route to manually configured private workers, but there is no peer discovery, worker authentication or NAT traversal.
+- FireMotion P2P compute v1 is implemented as a brokered worker pool: authenticated volunteer nodes poll for jobs, run Kimodo locally, and return BVH results. The gateway handles rendezvous, leases, quotas and result relay. Direct WebRTC/libp2p transport, DHT discovery, NAT hole-punching and Android worker mode are not implemented yet.
 - Public file-upload endpoint: not implemented. A temporary staging primitive exists with cleanup tests, but no file format processor is exposed.
 - Text-to-image and text-to-video API routes are implemented through Hugging Face Inference Providers (FLUX.1-schnell and Wan2.2-TI2V-5B defaults). They require a server-side HF token with Inference Providers permission and provider credits; no model weights are placed in the APK.
 - Deep reasoning is not connected. Image and video generation reserve/consume their 59-per-installation quotas on successful provider output and refund a reserved slot if the provider fails.
@@ -99,33 +99,36 @@ The repository retains an experimental local text-to-image screen based on stabl
 
 ## Legacy local motion prototype
 
-The repository also retains the earlier SprongMotion-14M Android prototype and its native runtime. It downloads a 33.3 MB model file and is no longer launched from the current Animation Studio hub. The current hub routes users to Cloud FireMotion instead.
+The earlier SprongMotion-14M Android prototype and its native runtime remain in the repository for reference. It downloads a model file onto the phone and is no longer launched from the current Animation Studio hub.
 
-## Cloud FireMotion
+## FireMotion P2P animation studio
 
-The current Animation Studio hub opens a separate cloud module. Its model weights are not downloaded to Android.
+The current Animation Studio routes motion generation to the FireMind P2P compute pool. The Android app does not download the motion model weights.
 
-- Kimodo text-to-motion is hosted through Replicate and returns animated 3D skeletal motion as GLB or BVH.
-- Uthana Diffusion v2 is an optional paid Replicate model that returns a rigged biped animation as GLB or FBX. It is disabled by default and requires an explicit server-operator setting; the model provider lists per-output pricing, which must be reviewed by the adult operator before any enablement.
-- Wan 2.2 uses the existing Hugging Face Inference Providers video route and returns MP4. MP4 is a rendered clip, not editable 3D keyframes.
-- Blender can import GLB/BVH for review and retargeting. The result still needs a suitable target rig and manual animation cleanup.
-- Blockbench remains bundled as an editor; compatible files must be imported manually. Arbitrary rig retargeting is not implemented.
-- Direct Source Filmmaker project export is not implemented.
+- First supported worker capability: official NVIDIA Kimodo-SOMA-RP-v1.2, invoked through its local `kimodo_gen` CLI.
+- The worker outputs a BVH skeleton animation. The Android app verifies the result's SHA-256 hash and offers the BVH file for saving.
+- A volunteer worker runs inference on its own computer. NVIDIA's current Kimodo documentation states that full GPU generation uses about 17 GB VRAM; its CPU text-encoder option reduces text-encoder VRAM use but does not make the entire model lightweight.
+- Blender can import BVH with its BVH importer. Retargeting to a user character remains a separate step. Blockbench remains an editor, but native BVH import is not implemented.
+- Uthana, Wan video, automatic 2D animation, direct SFM export, and automatic arbitrary-rig retargeting are not part of this P2P v1 worker.
 
-The Kimodo deployment is an unofficial community deployment of NVIDIA Kimodo, not an official NVIDIA-operated service. It generates skeletal motion, not finished characters, facial acting, or complete scenes. Uthana Diffusion v2 is an optional paid model that outputs a rigged biped clip; it still does not generate facial animation or scene physics. Neither model guarantees professional quality on every prompt. Production polish still requires rig validation, retargeting, contact correction, timing, arcs, staging, and animator review.
+### P2P setup and API
 
-Server-only configuration:
-- `REPLICATE_API_TOKEN` enables Kimodo.
-- `FIREMOTION_UTHANA_ENABLED=1` explicitly enables the optional paid Uthana model; it defaults to `0`.
-- `HF_TOKEN` enables the existing Wan video route.
-- Provider requests may consume credits. Only the responsible adult project operator should manage provider accounts, credits, and server secrets. Tokens must never be embedded in the APK or committed to Git.
+- Server switch: `FIREMIND_P2P_ENABLED=0` by default.
+- Server-only enrollment secret: `FIREMIND_P2P_ENROLLMENT_TOKEN`.
+- Server-only worker token pepper: `FIREMIND_P2P_TOKEN_PEPPER`.
+- Worker setup guide: `worker/README.md`.
+- `GET /v1/animation/models` lists the Kimodo P2P capability and whether a compatible worker is online.
+- `POST /v1/animation/generate` creates a queued job; `GET /v1/animation/jobs/{job_id}` returns its status and result to the requesting installation only.
+- Worker endpoints under `/v1/p2p/workers` handle enrollment, heartbeats, job leases, and result upload.
 
-FireMotion API routes:
-- `GET /v1/animation/models`
-- `POST /v1/animation/generate`
+The P2P v1 transport is brokered: task inputs and result files pass through the FireMind coordinator. Inference itself runs on volunteer peers. Direct WebRTC/libp2p data channels, DHT discovery, NAT hole-punching, and Android phone-as-worker mode remain future work.
 
-The API enforces installation quotas, request rate limits, output size checks, provider download URL restrictions, and local prompt screening. The gateway returns generated bytes without persisting them itself; the external provider may process requests under its own terms. The production inference gate remains closed pending privacy, security, provider-terms, and deployment review. See `FIREMOTION_CLOUD.md` and `MODEL_CREDITS.md`.
+### Privacy and production gate
+
+A worker operator can technically see prompts processed by that worker; the coordinator also receives job inputs and generated outputs. HTTPS protects network transport, but there is no end-to-end encryption from the requesting phone through to the worker in v1. Connect only trusted nodes and do not send private or identifying prompts to unknown peers.
+
+The production inference gate remains closed pending the responsible project operator's review of worker trust, processing locations, security, retention, privacy notices, deployment and data-protection requirements. Enabling the P2P switch alone does not open the production gate. See `P2P_ARCHITECTURE.md` and `worker/README.md`.
 
 ## Android support
 
-The native experimental runtimes use POSIX spawn support from Android API 28; the Android app requires Android 9 (API 28) or later. Cloud FireMotion requires an HTTPS FireMind API endpoint and network access. No motion model weights are downloaded to the phone in the current Animation Studio flow.
+The native experimental runtimes use POSIX spawn support from Android API 28; the Android app requires Android 9 (API 28) or later. FireMotion P2P requires an HTTPS FireMind API endpoint and at least one trusted compatible volunteer worker online. Motion model weights are fetched to the worker machine by the official Kimodo runtime, not to the phone.
