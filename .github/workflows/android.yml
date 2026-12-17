@@ -17,6 +17,79 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Node.js for the offline editor
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Bundle Blockbench into the APK (offline)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v5.2.4 https://github.com/JannisX11/blockbench.git /tmp/blockbench
+          cd /tmp/blockbench
+          ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
+          npm run build-web
+          DEST="$GITHUB_WORKSPACE/android/app/src/main/assets/blockbench"
+          mkdir -p "$DEST" "$DEST/dist"
+          cp -a assets css content font icons keymaps lang lib themes "$DEST/"
+          cp index.html manifest.webmanifest favicon.png icon.png icon_full.png icon_maskable.png LICENSE.MD "$DEST/"
+          cp dist/bundle.js "$DEST/dist/bundle.js"
+          cat > "$DEST/BUILD-NOTICE.txt" <<'NOTICE'
+          Blockbench 5.2.4 is bundled as an unmodified web editor.
+          Copyright (c) JannisX11 and Blockbench contributors.
+          License: GNU GPL version 3 or later (see LICENSE.MD).
+          Corresponding upstream source: https://github.com/JannisX11/blockbench/tree/v5.2.4
+          FireMind loads this local bundle from the APK; editor files are not fetched at runtime.
+          NOTICE
+          test -s "$DEST/index.html"
+          test -s "$DEST/dist/bundle.js"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
+      - name: Install Android NDK and CMake
+        shell: bash
+        run: sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Fetch pinned local diffusion engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          SD_DIR="$GITHUB_WORKSPACE/android/app/src/main/cpp/vendor/stable-diffusion.cpp"
+          mkdir -p "$(dirname "$SD_DIR")"
+          git clone --filter=blob:none --no-checkout https://github.com/leejet/stable-diffusion.cpp.git "$SD_DIR"
+          git -C "$SD_DIR" fetch --depth 1 origin 4e8a6eb8692b53011a12dada3ddef8a5c2cbcef3
+          git -C "$SD_DIR" checkout --detach FETCH_HEAD
+          git -C "$SD_DIR" submodule update --init --depth 1 ggml
+          LICENSE_DIR="$GITHUB_WORKSPACE/android/app/src/main/assets/third_party_licenses"
+          mkdir -p "$LICENSE_DIR"
+          cp "$SD_DIR/LICENSE" "$LICENSE_DIR/stable-diffusion.cpp-MIT-LICENSE.txt"
+          git clone --depth 1 https://github.com/madebyollin/taesd.git /tmp/taesd-license
+          cp /tmp/taesd-license/LICENSE "$LICENSE_DIR/TAESD-MIT-LICENSE.txt"
+
+          SM_DIR="$GITHUB_WORKSPACE/android/app/src/main/cpp/vendor/sprongmotion-runtime"
+          mkdir -p "$(dirname "$SM_DIR")"
+          git clone --filter=blob:none --no-checkout https://github.com/SegerEnd/sprongmotion-runtime.git "$SM_DIR"
+          git -C "$SM_DIR" fetch --depth 1 origin e11fe9ae04cefdf964345670eea0427e4d0049a3
+          git -C "$SM_DIR" checkout --detach FETCH_HEAD
+          cp "$SM_DIR/LICENSE" "$LICENSE_DIR/SprongMotion-Runtime-APACHE-2.0.txt"
+          cp "$SM_DIR/NOTICE" "$LICENSE_DIR/SprongMotion-Runtime-NOTICE.txt"
+          cat > "$LICENSE_DIR/SprongMotion-14M-MODEL-NOTICE.txt" <<'NOTICE'
+          Model: SprongMotion-14M v1.0 Q8_0 (33,337,824 bytes)
+          Source: https://huggingface.co/SegerEnd/SprongMotion-14M
+          Model license: Apache-2.0; read the model card and its additional use restrictions before use.
+          The model weights are not bundled in the APK. FireMind downloads them only after the user chooses the Wi-Fi download option.
+          NOTICE
+          cat > "$LICENSE_DIR/DreamShaper-8-LCM-NOTICE.txt" <<'NOTICE'
+          Optional model: DreamShaper 8 LCM GGUF Q4_0
+          Source: https://huggingface.co/haven-ai-companion/dreamshaper8-lcm-gguf
+          Model license: CreativeML OpenRAIL-M. Read and follow the source model license and use restrictions before downloading or using the weights.
+          Model weights are not bundled in the APK; they are downloaded only after the user starts the download.
+          NOTICE
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
