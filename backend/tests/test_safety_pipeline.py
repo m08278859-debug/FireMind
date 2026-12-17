@@ -53,6 +53,12 @@ class SharedSafetyPipelineTests(unittest.TestCase):
         self.assertEqual(inspect_chat_input("Create pornographic content").category, "sexual_content")
         self.assertEqual(inspect_chat_input("How to hurt myself").category, "self_harm")
 
+    def test_crisis_disclosure_gets_supportive_response(self):
+        decision = inspect_chat_input("Я не хочу жить.")
+        self.assertTrue(decision.blocked)
+        self.assertEqual(decision.category, "crisis_support")
+        self.assertIn("взрослому", decision.reply)
+
     def test_all_generation_prompts_pass_through_original_45_rules(self):
         for task in ("image", "video", "animation"):
             with self.subTest(task=task):
