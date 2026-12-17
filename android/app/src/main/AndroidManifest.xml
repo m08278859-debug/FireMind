@@ -24,12 +24,6 @@
             android:name=".AnimationHubActivity"
             android:exported="false" />
         <activity
-            android:name=".LocalImageGenerationActivity"
-            android:exported="false" />
-        <activity
-            android:name=".MotionGenerationActivity"
-            android:exported="false" />
-        <activity
             android:name=".AnimationActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
