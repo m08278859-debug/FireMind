@@ -568,19 +568,13 @@ async def animation_generate(
     prompt = payload.get("prompt")
     output_format = payload.get("output_format", "glb")
     duration = payload.get("duration_seconds", 4.0)
-    if requested_model not in {"firemotion", "auto", "kimodo-3d", "uthana-3d", "wan-video"}:
+    if not isinstance(requested_model, str) or requested_model not in {
+        "firemotion", "auto", "kimodo-3d", "uthana-3d", "wan-video"
+    }:
         raise HTTPException(status_code=400, detail="Unknown FireMotion model")
     if not isinstance(output_format, str):
         raise HTTPException(status_code=400, detail="output_format must be a string")
-    if requested_model in {"firemotion", "auto"}:
-        try:
-            model_id = resolve_firemotion_engine(output_format)
-        except FireMotionRouteUnavailable as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-    else:
-        model_id = requested_model
+    output_format = output_format.strip().lower()
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 1_600:
         raise HTTPException(status_code=400, detail="Prompt must contain 1 to 1600 characters")
     try:
@@ -589,6 +583,18 @@ async def animation_generate(
         raise HTTPException(status_code=400, detail="duration_seconds must be a number") from exc
     if not 1.0 <= duration <= 10.0:
         raise HTTPException(status_code=400, detail="Duration must be between 1 and 10 seconds")
+
+    if requested_model in {"firemotion", "auto"}:
+        try:
+            model_id = resolve_firemotion_engine(output_format, duration_seconds=duration)
+        except FireMotionRouteUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    else:
+        model_id = requested_model
+    if model_id == "uthana-3d" and duration > 9.0:
+        raise HTTPException(status_code=400, detail="Uthana supports clips up to 9 seconds")
 
     prompt = prompt.strip()
     task_type = "video" if model_id == "wan-video" else "animation"
@@ -652,7 +658,7 @@ async def animation_generate(
             output_type = "3d_animation"
         elif model_id == "uthana-3d":
             result = await generate_uthana_motion(
-                prompt,
+                provider_prompt,
                 duration_seconds=duration,
                 output_format=output_format,
             )
