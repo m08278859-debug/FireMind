@@ -7,8 +7,8 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Keep only the newest push/PR validation for this branch. GitHub's push and
-# pull_request refs are normalized to the same head branch where possible.
+# Keep only the newest validation for a Git ref; superseded jobs on that ref
+# are cancelled so an older render or APK build cannot hold the queue.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref_name }}
   cancel-in-progress: true
