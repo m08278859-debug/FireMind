@@ -29,9 +29,6 @@ def build_firemotion_prompt(user_prompt: str, output_format: str) -> str:
     else:
         raise ValueError("Unsupported FireMotion output format")
 
-    # Remove only trailing sentence punctuation so the director note does not
-    # become an accidental extra Kimodo action segment.
-    base = prompt.rstrip().rstrip(".!?").strip()
-    if not base:
-        raise ValueError("Describe at least one animation action")
+    # Preserve the user's complete brief and punctuation. Add the director note separately.
+    base = prompt
     return f"{base}; {direction}"
