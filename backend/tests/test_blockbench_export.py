@@ -83,33 +83,36 @@ class BlockbenchExportTests(unittest.TestCase):
             [2.9, 8.7, -5.8],
         )
 
-    def test_root_motion_is_relative_and_bounded_for_blockbench_viewport(self):
+    def test_all_bone_motion_is_relative_and_bounded_for_blockbench_viewport(self):
         payload = sample_payload()
-        root_positions = (
+        positions = (
             [250.0, -400.0, 900.0],
             [270.0, -380.0, 920.0],
             [1000.0, -1400.0, 1400.0],
         )
-        for sample, position in zip(payload["samples"], root_positions):
-            sample["bones"]["root"]["position"] = position
+        for sample, position in zip(payload["samples"], positions):
+            for bone_name in BONES:
+                sample["bones"][bone_name]["position"] = list(position)
 
         document = build_blockbench_document(payload)
-        root_uuid = next(
-            group["uuid"] for group in document["groups"] if group["name"] == "root"
-        )
-        root_keys = [
-            keyframe
-            for keyframe in document["animations"][0]["animators"][root_uuid]["keyframes"]
-            if keyframe["channel"] == "position"
-        ]
-        self.assertEqual(
-            [
+        for bone_name in ("root", "spine", "head", "upper_arm.L"):
+            bone_uuid = next(
+                group["uuid"] for group in document["groups"] if group["name"] == bone_name
+            )
+            keys = [
+                keyframe
+                for keyframe in document["animations"][0]["animators"][bone_uuid]["keyframes"]
+                if keyframe["channel"] == "position"
+            ]
+            self.assertEqual(len(keys), 3)
+            values = [
                 [point[axis] for axis in ("x", "y", "z")]
-                for key in root_keys
+                for key in keys
                 for point in key["data_points"]
-            ],
-            [[0.0, 0.0, 0.0], [20.0, 20.0, 20.0], [64.0, -64.0, 64.0]],
-        )
+            ]
+            self.assertEqual(values[0], [0.0, 0.0, 0.0])
+            self.assertEqual(values[1], [20.0, 20.0, 20.0])
+            self.assertEqual(values[2], [64.0, -64.0, 64.0])
 
     def test_rejects_animation_longer_than_blockbench_export_limit(self):
         with self.assertRaises(ValueError):
