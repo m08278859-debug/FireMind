@@ -107,14 +107,6 @@ The Android app has a separate Animation entry point. Its Blockbench editor bund
 Blockbench is distributed as a separate, unmodified GPL-3.0-or-later component. The APK includes its license and build notice; the corresponding upstream source is available at https://github.com/JannisX11/blockbench/tree/v5.2.4. This integration is an editor foundation, not an AI animation generator. The separate FireMotion service renders a constrained procedural 3D scene on the self-hosted backend and can export an editable Blender project ZIP.
 
 
-## Legacy local image-generation experiment
-
-The repository retains an experimental local text-to-image screen based on stable-diffusion.cpp and DreamShaper. That path downloads model weights to the phone and is not launched from the current Animation Studio hub. The local code is retained as a legacy experiment only. The current FireMotion studio uses the separate self-hosted Blender server renderer; standalone image generation and hosted video providers are disabled.
-
-## Legacy local motion prototype
-
-The repository also retains the earlier SprongMotion-14M Android prototype and its native runtime. It downloads a 33.3 MB model file and is no longer launched from the current Animation Studio hub. The current hub routes users to the self-hosted Blender FireMotion renderer instead.
-
 ## Self-hosted FireMotion 3D Studio
 
 The Animation Studio now presents one FireMotion entry. The backend automatically uses its local Blender renderer; there are no individual provider model choices.
