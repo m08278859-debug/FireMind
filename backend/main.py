@@ -11,7 +11,7 @@ from security_core import inspect_assistant_text, inspect_user_text
 
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
 FIREMIND_API_KEY = os.getenv("FIREMIND_API_KEY", "").strip()
-FIREMIND_ENV = os.getenv("FIREMIND_ENV", "development").strip().lower()
+FIREMIND_ENV = os.getenv("FIREMIND_ENV", "production").strip().lower()
 # Deliberate release gate: this remains false until the complete security core,
 # privacy review, and deployment audit are actually implemented and verified.
 PUBLIC_INFERENCE_APPROVED = False
