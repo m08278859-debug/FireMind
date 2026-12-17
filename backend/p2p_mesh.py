@@ -98,25 +98,37 @@ def _connect() -> sqlite3.Connection:
             "attempts": "INTEGER NOT NULL DEFAULT 0",
         },
     }
+    legacy_worker_schema = False
+    legacy_job_schema = False
     for table, columns in migrations.items():
         existing = {
             row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
         }
+        if table == "p2p_workers":
+            legacy_worker_schema = "worker_name" not in existing
+        if table == "p2p_jobs":
+            legacy_job_schema = "requester_hash" not in existing
         for column, definition in columns.items():
             if column not in existing:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
-    # Old workers had no unique token binding; require fresh registration.
-    conn.execute(
-        "UPDATE p2p_workers SET status='revoked' WHERE auth_hash IS NULL OR auth_hash=''"
-    )
-    conn.execute(
-        """UPDATE p2p_jobs
-           SET status='failed', error='Legacy P2P job invalidated during schema upgrade',
-               worker_id=NULL, lease_until=NULL, updated_at=?
-           WHERE requester_hash='' AND status IN ('queued','running')""",
-        (time.time(),),
-    )
+    # Tokens in the previous schema used a different, unpeppered hash and
+    # cannot be authenticated by the current worker API. Revoke every legacy
+    # worker identity so they must enroll again with a fresh token.
+    if legacy_worker_schema:
+        conn.execute("UPDATE p2p_workers SET status='revoked',auth_hash=''")
+    else:
+        conn.execute(
+            "UPDATE p2p_workers SET status='revoked' WHERE auth_hash IS NULL OR auth_hash=''"
+        )
+    if legacy_job_schema:
+        conn.execute(
+            """UPDATE p2p_jobs
+               SET status='failed', error='Legacy P2P job invalidated during schema upgrade',
+                   worker_id=NULL, lease_until=NULL, updated_at=?
+               WHERE status IN ('queued','running')""",
+            (time.time(),),
+        )
 
     conn.executescript(
         """
