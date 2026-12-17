@@ -91,6 +91,9 @@ class FireMotionLocalTests(unittest.TestCase):
         self.assertIn('elif action in ("walk", "run", "sneak"):', _BLENDER_SCRIPT)
         self.assertIn("if VOXEL_STYLE:", _BLENDER_SCRIPT)
         self.assertIn("radius * 2.0, radius * 2.0, depth", _BLENDER_SCRIPT)
+        self.assertIn("def add_micro_bump(", _BLENDER_SCRIPT)
+        self.assertIn("light_profiles = {", _BLENDER_SCRIPT)
+        self.assertIn('light_obj.data.keyframe_insert(data_path="color", frame=start_frame)', _BLENDER_SCRIPT)
 
     def test_story_plan_passes_cast_and_props_to_the_blender_scene(self):
         plan = build_scene_plan(
