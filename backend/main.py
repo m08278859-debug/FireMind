@@ -26,6 +26,7 @@ from motion_generation import (
     motion_configuration_status,
     blocked_motion_prompt_reason,
     generate_kimodo_motion,
+    generate_uthana_motion,
     MotionProviderNotConfigured,
     MotionProviderError,
 )
@@ -176,9 +177,13 @@ async def usage(
     snapshot["features"]["video_generation"]["enabled"] = media_status["video"]["configured"] and production_gate_open
     snapshot["features"]["image_generation"]["model"] = media_status["image"]["model"]
     snapshot["features"]["video_generation"]["model"] = media_status["video"]["model"]
-    snapshot["features"]["animation_generation"]["configured"] = motion_status["configured"]
-    snapshot["features"]["animation_generation"]["enabled"] = bool(motion_status["configured"] and production_gate_open)
-    snapshot["features"]["animation_generation"]["model"] = motion_status["model"]
+    snapshot["features"]["animation_generation"]["configured"] = any(
+        item["configured"] for item in motion_status.values()
+    )
+    snapshot["features"]["animation_generation"]["enabled"] = bool(
+        any(item["configured"] for item in motion_status.values()) and production_gate_open
+    )
+    snapshot["features"]["animation_generation"]["model"] = "kimodo + optional uthana"
     snapshot["object"] = "firemind.usage"
     snapshot["notice"] = (
         "Media prompts are sent to the configured external inference provider. "
@@ -487,11 +492,22 @@ async def animation_models(
                 "id": "kimodo-3d",
                 "display_name": "Kimodo — генерация 3D-движений",
                 "provider": "Replicate",
-                "configured": motion_status["configured"],
-                "enabled": bool(motion_status["configured"] and gate_open),
+                "configured": motion_status["kimodo"]["configured"],
+                "enabled": bool(motion_status["kimodo"]["configured"] and gate_open),
                 "outputs": ["glb", "bvh"],
                 "targets": ["Blender", "Blockbench"],
-                "description": motion_status["note"],
+                "description": motion_status["kimodo"]["note"],
+            },
+            {
+                "id": "uthana-3d",
+                "display_name": "Uthana Diffusion — 3D Motion (платная модель)",
+                "provider": "Replicate",
+                "configured": motion_status["uthana"]["configured"],
+                "enabled": bool(motion_status["uthana"]["configured"] and gate_open),
+                "paid": True,
+                "outputs": ["glb", "fbx"],
+                "targets": ["Blender"],
+                "description": motion_status["uthana"]["note"],
             },
             {
                 "id": "wan-video",
@@ -546,7 +562,7 @@ async def animation_generate(
     prompt = payload.get("prompt")
     output_format = payload.get("output_format", "glb")
     duration = payload.get("duration_seconds", 4.0)
-    if model_id not in {"kimodo-3d", "wan-video"}:
+    if model_id not in {"kimodo-3d", "uthana-3d", "wan-video"}:
         raise HTTPException(status_code=400, detail="Unknown FireMotion model")
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 1_600:
         raise HTTPException(status_code=400, detail="Prompt must contain 1 to 1600 characters")
@@ -569,8 +585,14 @@ async def animation_generate(
     if model_id == "kimodo-3d":
         if output_format not in {"glb", "bvh"}:
             raise HTTPException(status_code=400, detail="Kimodo output must be GLB or BVH")
-        if not motion_configuration_status()["configured"]:
-            raise HTTPException(status_code=503, detail="The FireMotion Replicate provider is not configured on the server")
+        if not motion_configuration_status()["kimodo"]["configured"]:
+            raise HTTPException(status_code=503, detail="The FireMotion Kimodo provider is not configured on the server")
+        feature = "animation_generation"
+    elif model_id == "uthana-3d":
+        if output_format not in {"glb", "fbx"}:
+            raise HTTPException(status_code=400, detail="Uthana output must be GLB or FBX")
+        if not motion_configuration_status()["uthana"]["configured"]:
+            raise HTTPException(status_code=503, detail="The optional paid Uthana model is not enabled by the server operator")
         feature = "animation_generation"
     else:
         if output_format != "mp4":
@@ -591,6 +613,16 @@ async def animation_generate(
     try:
         if model_id == "kimodo-3d":
             result = await generate_kimodo_motion(
+                prompt,
+                duration_seconds=duration,
+                output_format=output_format,
+            )
+            media_bytes = result["bytes"]
+            mime_type = result["mime_type"]
+            file_name = result["file_name"]
+            output_type = "3d_animation"
+        elif model_id == "uthana-3d":
+            result = await generate_uthana_motion(
                 prompt,
                 duration_seconds=duration,
                 output_format=output_format,
