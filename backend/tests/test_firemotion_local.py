@@ -77,6 +77,11 @@ class FireMotionLocalTests(unittest.TestCase):
         self.assertEqual(result["media_validation"]["fps"], 24)
         self.assertEqual(result["media_validation"]["width"], 1280)
 
+    def test_long_clips_keep_normal_motion_cadence(self):
+        self.assertIn('"walk": 1.4', _BLENDER_SCRIPT)
+        self.assertIn('"wave": 3.2', _BLENDER_SCRIPT)
+        self.assertIn('(segment_time / cycle_seconds) * math.tau', _BLENDER_SCRIPT)
+
     def test_blender_scene_has_animated_facial_features(self):
         self.assertIn("eye_objects", _BLENDER_SCRIPT)
         self.assertIn("blink_envelope", _BLENDER_SCRIPT)
