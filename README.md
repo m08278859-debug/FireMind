@@ -84,3 +84,10 @@ The backend exposes POST /v1/generations/image and POST /v1/generations/video. B
 Set a fine-grained HF_TOKEN only on the server, with Hugging Face's "Make calls to Inference Providers" permission. Never include it in the Android APK or repository. Provider use consumes credits. Hugging Face currently lists no monthly Inference Providers credits for free accounts, so the responsible adult project operator must check available credits and set a spending cap before enabling it. The app must not be used to configure billing or purchase credits by a minor.
 
 The media prompts are sent to the selected external inference provider. Generated media is returned from memory and not stored by the FireMind gateway. Provider infrastructure may process requests under its own terms. The gateway applies local prompt screening, but this is not a guarantee that every generated image or video is safe. The production release gate remains closed until the responsible adult completes the security/privacy review. This repository does not activate that gate automatically.
+
+
+## On-device animation editor
+
+The Android app has a separate Animation entry point. Its Blockbench editor bundle is built from its upstream tag v5.2.4 in the Android CI workflow and packaged under android/app/src/main/assets/blockbench/. The Android WebView loads that bundle from the app's local assets origin, so the editor itself does not require a remote editor server at runtime. External web requests from the editor are blocked by the embedded WebView.
+
+Blockbench is distributed as a separate, unmodified GPL-3.0-or-later component. The APK includes its license and build notice; the corresponding upstream source is available at https://github.com/JannisX11/blockbench/tree/v5.2.4. This integration is an editor foundation, not an AI animation generator. Model-generation and motion-generation runtimes are separate future work and must be validated on the target Android device.

@@ -1,5 +1,6 @@
 package com.firemind.app
 
+import android.content.Intent
 import android.os.Bundle
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -294,6 +295,11 @@ private fun FireMindScreen() {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("FireMind", color = MainText, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                     Text("FIRE 1  •  AI CHAT", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+                }
+                TextButton(onClick = {
+                    context.startActivity(Intent(context, AnimationActivity::class.java))
+                }) {
+                    Text("АНИМАЦИЯ", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
                 IconButton(onClick = {
                     draftEndpoint = endpoint
