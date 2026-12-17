@@ -116,15 +116,29 @@ Nova: Я активирую панель.""",
     )
     def test_blender_renders_and_validates_a_real_mp4(self):
         from firemotion_local import render_firemotion
-        result = render_firemotion(
-            "A friendly Minecraft gaming creator waves hello in a voxel studio.",
-            duration_seconds=2,
-            output_format="mp4",
+        # Keep the integration test fast on CPU-only GitHub runners. This only
+        # changes the test's in-memory Blender script; production exports remain 720p.
+        fast_script = (
+            _BLENDER_SCRIPT
+            .replace("scene.render.resolution_percentage = 100", "scene.render.resolution_percentage = 25")
+            .replace("scene.eevee.taa_render_samples = 24", "scene.eevee.taa_render_samples = 1")
+            .replace("shot_camera.data.dof.use_dof = True", "shot_camera.data.dof.use_dof = False")
         )
+        with (
+            patch("firemotion_local._BLENDER_SCRIPT", fast_script),
+            patch("firemotion_local.WIDTH", 320),
+            patch("firemotion_local.HEIGHT", 180),
+        ):
+            result = render_firemotion(
+                "A friendly Minecraft gaming creator waves hello in a voxel studio.",
+                duration_seconds=2,
+                output_format="mp4",
+            )
         self.assertEqual(result["mime_type"], "video/mp4")
         self.assertEqual(result["bytes"][4:8], b"ftyp")
         self.assertEqual(result["media_validation"]["fps"], 24)
-        self.assertEqual(result["media_validation"]["width"], 1280)
+        self.assertEqual(result["media_validation"]["width"], 320)
+        self.assertEqual(result["media_validation"]["height"], 180)
 
     def test_long_clips_keep_normal_motion_cadence(self):
         self.assertIn('"walk": 1.4', _BLENDER_SCRIPT)
