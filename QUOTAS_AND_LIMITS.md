@@ -9,7 +9,7 @@
 | Standalone hosted video generation | Disabled |
 | FireMotion rendering | 20 |
 
-FireMotion's 20-render quota is a local server-side resource limit, not a paid-provider credit balance. It protects the server from excessive CPU/render use. Counters are lifetime counters for the current app installation and do not reset automatically.
+FireMotion's 20-render quota is a local server-side resource limit, not a paid-provider credit balance. It protects the server from excessive CPU/render use. Counters are lifetime counters for the current app installation and do not reset automatically. Each finished video may be up to 1 hour; each job has a maximum 30-hour deadline starting when it enters the queue.
 
 ## Identity and privacy
 
@@ -25,7 +25,7 @@ Set a random, unique FIREMIND_ID_PEPPER of at least 32 characters in the server 
 
 ## Reservation API
 
-FireMotion calls reserve_feature only after authentication, request validation, prompt filtering and renderer availability checks. Successful rendering commits the reservation. Failed rendering refunds it. One Blender job may run at a time; requests while busy are rejected, not queued.
+FireMotion calls reserve_feature only after authentication, request validation, prompt filtering and renderer availability checks. Successful rendering commits the reservation. Failed rendering refunds it. A persistent SQLite queue allows one Blender job to render at a time; up to two active jobs may be queued per installation. Jobs and outputs are stored in /data/firemotion on the firemind-data Docker volume. The Android app polls status and downloads results by authenticated streaming, without Base64 or whole-file RAM buffering. Completed files are deleted after 7 days.
 
 The backend includes atomic reservations, idempotent settlement, per-installation rate limits and persistent SQLite usage storage. These are abuse controls, not guaranteed per-person limits.
 
