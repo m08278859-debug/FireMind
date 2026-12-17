@@ -56,9 +56,17 @@
 - [ ] Проверены сборка, совместимость устройств и ошибки сети.
 
 
-## FireMotion — бесплатный локальный рендер
+## FireMotion — серверная очередь длинных роликов
 
 - [ ] Backend image installs Blender, ffmpeg and ffprobe from the pinned server distribution.
+- [ ] Android client does not download any AI/model weights; only job metadata and user-requested output are transferred.
+- [ ] MP4 durations are rejected above 3600 seconds (1 hour); job deadlines are capped at 108000 seconds (30 hours, including queue time).
+- [ ] Persistent job ownership is bound to the authenticated installation hash.
+- [ ] Queue recovery after backend restart is tested; in-progress renders restart from the beginning and must remain within the original deadline.
+- [ ] Completed media is served by authenticated streaming download, not Base64 or full-file memory buffering.
+- [ ] Output files are stored under the persistent /data/firemotion volume, limited to 4 GiB each and removed after 7 days.
+- [ ] Disk reserve checks reject long renders before the server volume runs out of space.
+- [ ] Android saves the pending job ID so it can recover the status after the app is reopened.
 - [ ] GitHub CI runs the real short MP4 Blender integration test, not only Python unit tests.
 - [ ] Output is validated as a single H.264 stream at 1280×720 and 24 fps with the requested bounded duration.
 - [ ] Editable project ZIP contains only animation.mp4, firemotion_scene.blend, storyboard.json and README.txt.
