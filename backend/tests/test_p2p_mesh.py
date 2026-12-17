@@ -70,7 +70,7 @@ class P2PMeshTests(unittest.TestCase):
                 VALUES ('legacy-worker','["kimodo-3d"]',0,'online','');
                 INSERT INTO p2p_jobs
                     (job_id,model_id,output_format,payload,status,worker_id,created_at,updated_at)
-                VALUES ('legacy-job','kimodo-3d','bvh','{}','running','legacy-worker',0,0);
+                VALUES ('legacy-job','kimodo-3d','bvh','{}','running','legacy-worker',CAST(strftime('%s','now') AS REAL),CAST(strftime('%s','now') AS REAL));
                 """
             )
 
