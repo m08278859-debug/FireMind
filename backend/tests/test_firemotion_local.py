@@ -98,6 +98,8 @@ Nova: Я активирую панель.""",
         self.assertTrue({"props", "speaker_index", "camera_move"} <= set(plan["shots"][0]))
         self.assertIn("FPS = int(cfg.get(\"fps\", 24))", _BLENDER_SCRIPT)
         self.assertIn("companion_rig.animation_data.action = rig.animation_data.action", _BLENDER_SCRIPT)
+        self.assertIn("focus_x = -0.86 if speaker_index % 2 == 0 else 0.86", _BLENDER_SCRIPT)
+        self.assertIn("Dialogue framing follows the active speaker", _BLENDER_SCRIPT)
 
     def test_unknown_content_falls_back_to_restricted_safe_templates(self):
         plan = build_scene_plan("Make a beautiful professional intro.", 4)
