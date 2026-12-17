@@ -45,12 +45,14 @@ jobs:
           test -s "$DEST/index.html"
           test -s "$DEST/dist/bundle.js"
 
-      - name: Set up Android SDK, NDK and CMake
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: |
-            ndk;27.2.12479018
-            cmake;3.22.1
+          packages: ''
+
+      - name: Install Android NDK and CMake
+        shell: bash
+        run: sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
 
       - name: Fetch pinned local diffusion engine
         shell: bash
