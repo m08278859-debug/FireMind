@@ -43,12 +43,20 @@ class ModelRegistry:
         if not config_path.exists():
             # Backward-compatible fallback for deployments that have not yet
             # mounted the model registry file.
+            fallback_url = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
+            parsed = urlsplit(fallback_url)
+            if (
+                parsed.scheme != "http"
+                or parsed.hostname not in {"localhost", "127.0.0.1", "::1", "llama"}
+                or parsed.username or parsed.password or parsed.query or parsed.fragment
+            ):
+                raise ValueError("Fallback Fire 1 worker must be local; remote inference is disabled")
             return cls(
                 [ModelRoute(
                     model_id="fire-1",
                     display_name="Fire 1",
                     provider="llama.cpp",
-                    base_url=os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/"),
+                    base_url=fallback_url,
                     upstream_model="fire-1",
                 )],
                 "fire-1",
