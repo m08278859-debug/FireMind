@@ -159,7 +159,7 @@ private fun FireMotionCloudScreen(
 ) {
     var models by remember { mutableStateOf(emptyList<FireMotionModel>()) }
     var selectedModel by remember { mutableStateOf("firemotion") }
-    var prompt by remember { mutableStateOf("Создай вступление игрового блогера: персонаж приветствует зрителя и представляет новый ролик в неоновой студии.") }
+    var prompt by remember { mutableStateOf("СЦЕНА 1 — НОЧНОЙ ЛЕС\\nГерой идёт по тропе и замечает странный свет.\\nРеплика: Что это там?\\n\\nСЦЕНА 2 — СТАРАЯ ЛАБОРАТОРИЯ\\nГерой бежит к двери, останавливается и осматривается.\\nРеплика: Кажется, я нашёл ответ!") }
     var duration by remember { mutableFloatStateOf(5f) }
     var format by remember { mutableStateOf("mp4") }
     var loadingModels by remember { mutableStateOf(false) }
@@ -227,7 +227,7 @@ private fun FireMotionCloudScreen(
             Text("FIREMIND • FREE SELF-HOSTED STUDIO", color = Color(0xFF48D9CB), fontSize = 11.sp)
             Text("FireMotion", color = Color.White, fontSize = 27.sp)
             Text(
-                "FireMotion работает на сервере. Телефон не скачивает модели или веса нейросетей — только отправляет задачу и получает готовый файл.",
+                "Сценарий режиссируется на сервере: отдельные планы, движения, декорации и субтитры. Телефон не скачивает модели и не выполняет рендер.",
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
 
@@ -268,17 +268,17 @@ private fun FireMotionCloudScreen(
             }
 
             Spacer(Modifier.height(2.dp))
-            Text("ОПИСАНИЕ АНИМАЦИИ", color = Color(0xFF48D9CB), fontSize = 11.sp)
+            Text("СЦЕНАРИЙ РОЛИКА", color = Color(0xFF48D9CB), fontSize = 11.sp)
             OutlinedTextField(
                 value = prompt,
-                onValueChange = { if (it.length <= 1600) prompt = it },
+                onValueChange = { if (it.length <= 8000) prompt = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Опиши ролик, персонажа, действие и фон") },
-                minLines = 3,
-                maxLines = 6
+                label = { Text("Напиши сцены, действия персонажей и реплики") },
+                minLines = 5,
+                maxLines = 10
             )
             Text(
-                "Доступны встроенные безопасные сцены: игровая студия, подкаст, сцена и улица; движения: приветствие, ходьба, танец, презентация и кивок. Произвольные изображения и скрипты не загружаются.",
+                "FireMotion разбирает сценарий на отдельные сцены: выбирает ракурсы камеры, окружение, движения, выражение лица и субтитры для реплик. Пиши отдельные сцены и диалоги — так монтаж будет отличаться от ролика к ролику. Принимается до 8000 символов; исполняемый код и внешние модели не загружаются.",
                 color = Color(0xFFADB8CA), fontSize = 11.sp
             )
 
@@ -503,7 +503,7 @@ private fun submitFireMotionJob(
     durationSeconds: Float,
     outputFormat: String
 ): String {
-    require(prompt.isNotBlank() && prompt.length <= 1600) { "Опиши движение (до 1600 символов)." }
+    require(prompt.isNotBlank() && prompt.length <= 8000) { "Сценарий должен содержать не более 8000 символов." }
     require(durationSeconds in 2f..3600f) { "Максимальная длительность ролика — 1 час." }
     val connection = openFireMotionConnection(endpoint, "/v1/animation/generate", apiKey, installId, "POST")
     try {
