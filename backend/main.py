@@ -33,6 +33,11 @@ from motion_generation import (
     MotionProviderNotConfigured,
     MotionProviderError,
 )
+from firemotion_router import (
+    firemotion_catalog_status,
+    resolve_firemotion_engine,
+    FireMotionRouteUnavailable,
+)
 
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
 FIREMIND_API_KEY = os.getenv("FIREMIND_API_KEY", "").strip()
@@ -498,46 +503,30 @@ async def animation_models(
     enforce_request_rate(identity, limit=20)
 
     gate_open = FIREMIND_ENV != "production" or PUBLIC_INFERENCE_APPROVED
-    motion_status = motion_configuration_status()
-    media_status = media_configuration_status()
+    catalog = firemotion_catalog_status()
+    enabled = bool(catalog["configured"] and gate_open and visual_output_review_available())
     return {
         "object": "firemind.animation_models",
         "data": [
             {
-                "id": "kimodo-3d",
-                "display_name": "Kimodo — генерация 3D-движений",
-                "provider": "Replicate",
-                "configured": motion_status["kimodo"]["configured"],
-                "enabled": bool(motion_status["kimodo"]["configured"] and gate_open and visual_output_review_available()),
-                "outputs": ["glb", "bvh"],
-                "targets": ["Blender", "Blockbench"],
-                "description": motion_status["kimodo"]["note"],
-            },
-            {
-                "id": "uthana-3d",
-                "display_name": "Uthana Diffusion — 3D Motion (платная модель)",
-                "provider": "Replicate",
-                "configured": motion_status["uthana"]["configured"],
-                "enabled": bool(motion_status["uthana"]["configured"] and gate_open and visual_output_review_available()),
-                "paid": True,
-                "outputs": ["glb", "fbx"],
-                "targets": ["Blender"],
-                "description": motion_status["uthana"]["note"],
-            },
-            {
-                "id": "wan-video",
-                "display_name": "Wan 2.2 — генерация видео",
-                "provider": "Hugging Face Inference Providers",
-                "configured": media_status["video"]["configured"],
-                "enabled": bool(media_status["video"]["configured"] and gate_open and visual_output_review_available()),
-                "outputs": ["mp4"],
-                "targets": ["video"],
-                "description": "Готовый видеоклип MP4; это не редактируемая 3D-сцена.",
-            },
+                "id": "firemotion",
+                "display_name": "FireMotion — автоматическая студия анимации",
+                "provider": "FireMind automatic router",
+                "configured": catalog["configured"],
+                "enabled": enabled,
+                "outputs": catalog["outputs"],
+                "targets": ["Blender", "Blockbench", "video"],
+                "description": (
+                    "Один запрос. FireMotion автоматически выбирает подходящий внутренний "
+                    "движок по формату результата и настройкам сервера."
+                ),
+            }
         ],
+        "engines": catalog["engines"],
+        "paid_auto_routing": catalog["paid_auto_routing"],
         "tools": {
-            "blockbench": "bundled_editor",
-            "blender": "imports_glb_bvh_and_fbx",
+            "blockbench": "bundled_editor_not_automatic_renderer",
+            "blender": "imports_glb_bvh_and_fbx_manual_or_operator_pipeline",
             "source_filmmaker": "not_yet_supported",
         },
         "release_gate_open": gate_open,
@@ -574,12 +563,23 @@ async def animation_generate(
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Expected a JSON object")
 
-    model_id = payload.get("model")
+    requested_model = payload.get("model")
     prompt = payload.get("prompt")
     output_format = payload.get("output_format", "glb")
     duration = payload.get("duration_seconds", 4.0)
-    if model_id not in {"kimodo-3d", "uthana-3d", "wan-video"}:
+    if requested_model not in {"firemotion", "auto", "kimodo-3d", "uthana-3d", "wan-video"}:
         raise HTTPException(status_code=400, detail="Unknown FireMotion model")
+    if not isinstance(output_format, str):
+        raise HTTPException(status_code=400, detail="output_format must be a string")
+    if requested_model in {"firemotion", "auto"}:
+        try:
+            model_id = resolve_firemotion_engine(output_format)
+        except FireMotionRouteUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    else:
+        model_id = requested_model
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 1_600:
         raise HTTPException(status_code=400, detail="Prompt must contain 1 to 1600 characters")
     try:
@@ -670,7 +670,8 @@ async def animation_generate(
             content={
                 "object": "firemind.generated_animation",
                 "type": output_type,
-                "model": model_id,
+                "model": "firemotion" if requested_model in {"firemotion", "auto"} else model_id,
+                "engine": model_id,
                 "format": output_format,
                 "mime_type": mime_type,
                 "file_name": file_name,
