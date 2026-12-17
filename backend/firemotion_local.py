@@ -531,8 +531,12 @@ if hasattr(scene, "compositing_node_group"):
     scene.compositing_node_group = compositor_tree
     render_layers = compositor_tree.nodes.new(type="CompositorNodeRLayers")
     glare = compositor_tree.nodes.new(type="CompositorNodeGlare")
-    glare.glare_type = "FOG_GLOW"
-    glare.quality = "MEDIUM"
+    # Blender 5.0 moved legacy glare settings to node sockets and removed
+    # glare_type/quality RNA properties. Keep compatibility with Blender 4.x.
+    if hasattr(glare, "glare_type"):
+        glare.glare_type = "FOG_GLOW"
+    if hasattr(glare, "quality"):
+        glare.quality = "MEDIUM"
     group_output = compositor_tree.nodes.new(type="NodeGroupOutput")
     compositor_tree.interface.new_socket(
         name="Image", in_out="OUTPUT", socket_type="NodeSocketColor"
@@ -545,8 +549,10 @@ else:
     compositor_tree.nodes.clear()
     render_layers = compositor_tree.nodes.new("CompositorNodeRLayers")
     glare = compositor_tree.nodes.new("CompositorNodeGlare")
-    glare.glare_type = "FOG_GLOW"
-    glare.quality = "MEDIUM"
+    if hasattr(glare, "glare_type"):
+        glare.glare_type = "FOG_GLOW"
+    if hasattr(glare, "quality"):
+        glare.quality = "MEDIUM"
     composite = compositor_tree.nodes.new("CompositorNodeComposite")
     compositor_tree.links.new(render_layers.outputs["Image"], glare.inputs["Image"])
     compositor_tree.links.new(glare.outputs["Image"], composite.inputs["Image"])
