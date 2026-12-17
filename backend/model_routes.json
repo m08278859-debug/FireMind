@@ -1,0 +1,14 @@
+{
+  "default_model": "fire-1",
+  "models": [
+    {
+      "id": "fire-1",
+      "display_name": "Fire 1",
+      "provider": "llama.cpp",
+      "base_url": "http://llama:8080",
+      "upstream_model": "fire-1",
+      "enabled": true,
+      "health_path": "/health"
+    }
+  ]
+}
