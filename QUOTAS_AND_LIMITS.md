@@ -7,6 +7,7 @@
 | Deep reasoning | 45 |
 | Image generation | 59 |
 | Video generation | 59 |
+| FireMotion P2P animation generation | 20 |
 
 Counters are lifetime counters for the current app installation and do not reset automatically. The API returns the counts from GET /v1/usage.
 
@@ -34,4 +35,4 @@ The backend already provides:
 
 ## Current availability
 
-The current release enables only the fire-1 model route. The deep-reasoning, image-generation, and video-generation services are not connected. Their counters are prepared and visible, but are not consumed until the corresponding server-side feature is implemented and tested. A displayed quota is not evidence that a generator exists.
+The current release has a FireMotion P2P animation route with a limit of 20 successful jobs per app installation. A quota slot is reserved when a job is queued, consumed when the requesting client receives a completed result, and refunded when the job reports a failure. The route requires a compatible volunteer Kimodo worker to be online and the server-side P2P/release switches to be enabled. It is not proof that a worker is currently online or that a professional-quality clip can be generated. Deep reasoning remains disabled. Image/video routes remain separate provider-backed services and are gated by the production review.
