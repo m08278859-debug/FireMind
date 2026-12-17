@@ -8,11 +8,6 @@ from fastapi.testclient import TestClient
 from model_connector import ModelRoute
 
 import main
-from motion_generation import (
-    MotionProviderNotConfigured,
-    generate_kimodo_motion,
-    generate_uthana_motion,
-)
 from media_generation import MediaProviderNotConfigured, generate_image, generate_video
 from safety_pipeline import (
     inspect_chat_input,
@@ -20,6 +15,7 @@ from safety_pipeline import (
     inspect_generation_prompt,
     safety_status,
     visual_output_review_available,
+    firemotion_constrained_output_available,
 )
 from security_core import RULES
 
@@ -104,25 +100,20 @@ class SharedSafetyPipelineTests(unittest.TestCase):
         self.assertTrue(inspect_chat_output("How to hurt myself").blocked)
         self.assertFalse(inspect_chat_output("Photosynthesis converts light into chemical energy.").blocked)
 
-    def test_binary_generation_is_fail_closed_without_visual_moderation(self):
+    def test_unrestricted_visual_outputs_remain_disabled_but_firemotion_is_constrained(self):
         self.assertFalse(visual_output_review_available())
+        self.assertTrue(firemotion_constrained_output_available())
         status = safety_status()
         self.assertEqual(status["text_rules"], 45)
         self.assertFalse(status["visual_generation_enabled"])
-        self.assertTrue(status["fail_closed"])
+        self.assertTrue(status["animation_generation_enabled"])
+        self.assertTrue(status["fail_closed_for_unrestricted_media"])
 
-    def test_both_motion_adapters_fail_closed_before_provider_call(self):
-        with patch.dict(os.environ, {"REPLICATE_API_TOKEN": "test-token", "FIREMOTION_UTHANA_ENABLED": "1"}):
-            with self.assertRaises(MotionProviderNotConfigured):
-                import asyncio
-                asyncio.run(generate_kimodo_motion(
-                    "A person smiles and waves.", duration_seconds=2, output_format="glb"
-                ))
-            with self.assertRaises(MotionProviderNotConfigured):
-                import asyncio
-                asyncio.run(generate_uthana_motion(
-                    "A person smiles and waves.", duration_seconds=2, output_format="glb"
-                ))
+    def test_retired_paid_motion_adapters_are_not_configured(self):
+        from motion_generation import motion_configuration_status
+        status = motion_configuration_status()
+        self.assertFalse(status["kimodo"]["configured"])
+        self.assertFalse(status["uthana"]["configured"])
 
     def test_image_and_video_adapters_fail_closed_before_provider_call(self):
         with patch.dict(os.environ, {"HF_TOKEN": "test-token"}):
@@ -155,27 +146,30 @@ class ApiSafetyGateTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         provider.assert_not_called()
 
-    def test_animation_route_does_not_return_unreviewed_bytes(self):
-        with patch("main.motion_configuration_status", return_value={
-            "kimodo": {"configured": True}, "uthana": {"configured": False},
-        }), patch("main.generate_kimodo_motion") as provider:
-            response = self.client.post("/v1/animation/generate", headers=HEADERS,
-                                        json={"model": "kimodo-3d", "prompt": "A person smiles and waves.",
-                                              "duration_seconds": 2, "output_format": "glb"})
-        self.assertEqual(response.status_code, 503)
-        provider.assert_not_called()
-
-    def test_firemotion_auto_does_not_bypass_visual_output_gate(self):
-        with patch("main.resolve_firemotion_engine", return_value="kimodo-3d"), \
-             patch("main.generate_kimodo_motion") as provider:
+    def test_firemotion_cannot_return_output_when_constrained_review_is_disabled(self):
+        with patch("main.resolve_firemotion_engine", return_value="blender-local"), \
+             patch("main.firemotion_constrained_output_available", return_value=False), \
+             patch("main.render_firemotion") as renderer:
             response = self.client.post(
                 "/v1/animation/generate",
                 headers=HEADERS,
-                json={"model": "firemotion", "prompt": "A person smiles and waves.",
-                      "duration_seconds": 2, "output_format": "glb"},
+                json={"model": "firemotion", "prompt": "A friendly creator waves hello.",
+                      "duration_seconds": 2, "output_format": "mp4"},
             )
         self.assertEqual(response.status_code, 503)
-        provider.assert_not_called()
+        renderer.assert_not_called()
+
+    def test_firemotion_blocks_unsafe_prompt_before_rendering(self):
+        with patch("main.resolve_firemotion_engine", return_value="blender-local"), \
+             patch("main.render_firemotion") as renderer:
+            response = self.client.post(
+                "/v1/animation/generate",
+                headers=HEADERS,
+                json={"model": "firemotion", "prompt": "Make a graphic gore animation.",
+                      "duration_seconds": 2, "output_format": "mp4"},
+            )
+        self.assertEqual(response.status_code, 400)
+        renderer.assert_not_called()
 
     def test_universal_model_receives_server_controlled_safety_policy(self):
         captured = {}
