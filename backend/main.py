@@ -167,6 +167,7 @@ async def usage(
     identity = require_install_identity(install_id)
     snapshot = get_usage_snapshot(identity, FIREMIND_USAGE_DB)
     media_status = media_configuration_status()
+    motion_status = motion_configuration_status()
     production_gate_open = FIREMIND_ENV != "production" or PUBLIC_INFERENCE_APPROVED
     snapshot["features"]["deep_reasoning"]["enabled"] = False
     snapshot["features"]["image_generation"]["configured"] = media_status["image"]["configured"]
@@ -175,6 +176,9 @@ async def usage(
     snapshot["features"]["video_generation"]["enabled"] = media_status["video"]["configured"] and production_gate_open
     snapshot["features"]["image_generation"]["model"] = media_status["image"]["model"]
     snapshot["features"]["video_generation"]["model"] = media_status["video"]["model"]
+    snapshot["features"]["animation_generation"]["configured"] = motion_status["configured"]
+    snapshot["features"]["animation_generation"]["enabled"] = bool(motion_status["configured"] and production_gate_open)
+    snapshot["features"]["animation_generation"]["model"] = motion_status["model"]
     snapshot["object"] = "firemind.usage"
     snapshot["notice"] = (
         "Media prompts are sent to the configured external inference provider. "
