@@ -148,7 +148,7 @@ def build_scene_plan(prompt: str, duration_seconds: float) -> dict[str, Any]:
     scene = next((name for name, pattern in _SCENE_PATTERNS if pattern.search(normalized)), "studio")
     visual_style = (
         "voxel"
-        if re.search(r"\\b(minecraft|voxel|blocky|block-style)\\b|майнкрафт|блочн|кубическ", normalized, re.I)
+        if re.search(r"\b(minecraft|voxel|blocky|block-style)\b|майнкрафт|блочн|кубическ", normalized, re.I)
         else "smooth"
     )
 
