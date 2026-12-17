@@ -2,9 +2,9 @@ name: Build FireMind APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/firemind-cloud-animation-suite]
   pull_request:
-    branches: [main]
+    branches: [main, feature/firemind-animation-studio-only]
   workflow_dispatch:
 
 permissions:
