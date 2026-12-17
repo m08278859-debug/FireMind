@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -97,7 +98,7 @@ class SharedSafetyPipelineTests(unittest.TestCase):
         self.assertTrue(status["fail_closed"])
 
     def test_both_motion_adapters_fail_closed_before_provider_call(self):
-        with patch.dict("os.environ", {"REPLICATE_API_TOKEN": "test-token", "FIREMOTION_UTHANA_ENABLED": "1"}):
+        with patch.dict(os.environ, {"REPLICATE_API_TOKEN": "test-token", "FIREMOTION_UTHANA_ENABLED": "1"}):
             with self.assertRaises(MotionProviderNotConfigured):
                 import asyncio
                 asyncio.run(generate_kimodo_motion(
