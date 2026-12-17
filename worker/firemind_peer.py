@@ -139,7 +139,7 @@ def _run_kimodo(prompt: str, duration: float) -> bytes:
             prompt,
             "--model", KIMODO_MODEL,
             "--duration", f"{duration:.2f}",
-            "--diffusion_steps", "100",
+            "--diffusion_steps", "150",
             "--num_samples", "1",
             "--output", str(output_stem),
             "--bvh",
