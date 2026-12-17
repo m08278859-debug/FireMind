@@ -260,6 +260,7 @@ def get_job(job_id: str, install_hash: str) -> dict[str, Any] | None:
         "deadline_at": item["deadline_at"],
         "progress_percent": 100 if item["status"] == "completed" else 0,
         "file_name": item["file_name"],
+        "mime_type": item["mime_type"],
         "file_size": item["file_size"],
     }
     if item["status"] == "failed":
