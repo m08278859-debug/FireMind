@@ -1,5 +1,6 @@
 import base64
 import os
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -39,6 +40,58 @@ class P2PMeshTests(unittest.TestCase):
             output_format="bvh",
             payload={"prompt": "A person walks forward.", "duration_seconds": 4.0},
         )
+
+    def test_legacy_p2p_database_is_migrated_and_old_workers_are_revoked(self):
+        db_path = os.environ["FIREMIND_P2P_DB"]
+        with sqlite3.connect(db_path) as conn:
+            conn.executescript(
+                """
+                CREATE TABLE p2p_workers (
+                    worker_id TEXT PRIMARY KEY,
+                    capabilities TEXT NOT NULL,
+                    last_seen REAL NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'online',
+                    auth_hash TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE p2p_jobs (
+                    job_id TEXT PRIMARY KEY,
+                    model_id TEXT NOT NULL,
+                    output_format TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    worker_id TEXT,
+                    result_b64 TEXT,
+                    error TEXT,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                INSERT INTO p2p_workers
+                    (worker_id,capabilities,last_seen,status,auth_hash)
+                VALUES ('legacy-worker','["kimodo-3d"]',0,'online','');
+                INSERT INTO p2p_jobs
+                    (job_id,model_id,output_format,payload,status,worker_id,created_at,updated_at)
+                VALUES ('legacy-job','kimodo-3d','bvh','{}','running','legacy-worker',0,0);
+                """
+            )
+
+        peers = p2p_mesh.online_workers()
+        self.assertEqual(peers["count"], 0)
+
+        with p2p_mesh._connect() as conn:
+            worker = conn.execute(
+                "SELECT status,worker_name FROM p2p_workers WHERE worker_id='legacy-worker'"
+            ).fetchone()
+            job = conn.execute(
+                "SELECT status,error,requester_hash,capability FROM p2p_jobs WHERE job_id='legacy-job'"
+            ).fetchone()
+        self.assertEqual(worker["status"], "revoked")
+        self.assertEqual(worker["worker_name"], "")
+        self.assertEqual(job["status"], "failed")
+        self.assertEqual(job["requester_hash"], "")
+        self.assertIn("Legacy P2P job", job["error"])
+
+        fresh = self.register("fresh after migration")
+        self.assertTrue(p2p_mesh.authenticate_worker(fresh["worker_id"], fresh["worker_token"]))
 
     def test_worker_token_is_unique_and_auth_required(self):
         worker = self.register()
