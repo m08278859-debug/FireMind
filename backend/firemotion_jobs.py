@@ -5,6 +5,7 @@ metadata and streams the completed file when the user explicitly saves it.
 """
 from __future__ import annotations
 
+import fcntl
 import os
 import sqlite3
 import threading
@@ -191,6 +192,16 @@ def _settle_quota(job: dict[str, Any], success: bool, usage_db: str) -> None:
 
 
 def _run_worker(usage_db: str) -> None:
+    # Uvicorn may be configured with multiple processes. A file lock makes the
+    # queue globally single-worker across processes and is released on a crash.
+    lock_handle = open(storage_root() / "worker.lock", "a+", encoding="utf-8")
+    while True:
+        try:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            time.sleep(_POLL_SECONDS)
+
     last_cleanup = 0.0
     while True:
         if time.time() - last_cleanup >= 300:
