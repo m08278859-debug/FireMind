@@ -172,15 +172,15 @@ class ApiSafetyGateTests(unittest.TestCase):
         renderer.assert_not_called()
 
     def test_firemotion_submit_returns_persistent_job_metadata(self):
-        with patch("main.resolve_firemotion_engine", return_value="blender-local"), \\
-             patch("main.firemotion_constrained_output_available", return_value=True), \\
-             patch("main.reserve_feature", return_value="reservation-123"), \\
+        with patch("main.resolve_firemotion_engine", return_value="blender-local"), \
+             patch("main.firemotion_constrained_output_available", return_value=True), \
+             patch("main.reserve_feature", return_value="reservation-123"), \
              patch("main.submit_job", return_value={
                  "job_id": "a" * 32, "status": "queued",
                  "max_video_seconds": 3600, "max_generation_seconds": 108000,
                  "status_url": "/v1/animation/jobs/" + "a" * 32,
                  "download_url": "/v1/animation/jobs/" + "a" * 32 + "/download",
-             }) as submit, \\
+             }) as submit, \
              patch("main.start_worker"):
             response = self.client.post(
                 "/v1/animation/generate",
