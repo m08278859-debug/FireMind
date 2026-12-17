@@ -68,6 +68,7 @@ def _connect() -> sqlite3.Connection:
             payload TEXT NOT NULL,
             status TEXT NOT NULL,
             worker_id TEXT,
+            last_worker_id TEXT,
             lease_until REAL,
             result_b64 TEXT,
             result_sha256 TEXT,
@@ -93,6 +94,7 @@ def _connect() -> sqlite3.Connection:
             "reservation_id": "TEXT NOT NULL DEFAULT ''",
             "capability": "TEXT NOT NULL DEFAULT ''",
             "lease_until": "REAL",
+            "last_worker_id": "TEXT",
             "result_sha256": "TEXT",
             "result_bytes": "INTEGER",
             "attempts": "INTEGER NOT NULL DEFAULT 0",
@@ -355,8 +357,9 @@ def claim_job(worker_id: str) -> dict[str, Any] | None:
         row = conn.execute(
             f"""SELECT * FROM p2p_jobs
                 WHERE status='queued' AND capability IN ({placeholders})
+                  AND (last_worker_id IS NULL OR last_worker_id != ?)
                 ORDER BY created_at LIMIT 1""",
-            tuple(caps),
+            tuple(caps) + (worker_id,),
         ).fetchone()
         if row is None:
             conn.commit()
@@ -436,9 +439,9 @@ def fail_job(worker_id: str, job_id: str, error: str) -> str:
         cur = conn.execute(
             """UPDATE p2p_jobs
                SET status=CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END,
-                   error=?,worker_id=NULL,lease_until=NULL,updated_at=?
+                   error=?,last_worker_id=?,worker_id=NULL,lease_until=NULL,updated_at=?
                WHERE job_id=? AND worker_id=? AND status='running'""",
-            (safe_error, time.time(), job_id, worker_id),
+            (safe_error, worker_id, time.time(), job_id, worker_id),
         )
         if cur.rowcount != 1:
             raise ValueError("job not found or not assigned to this worker")
@@ -499,9 +502,9 @@ def revoke_worker(worker_id: str) -> bool:
             """UPDATE p2p_jobs
                SET status=CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END,
                    error=CASE WHEN attempts >= 3 THEN 'Worker was revoked after repeated attempts' ELSE error END,
-                   worker_id=NULL,lease_until=NULL,updated_at=?
+                   last_worker_id=?,worker_id=NULL,lease_until=NULL,updated_at=?
                WHERE worker_id=? AND status='running'""",
-            (now, worker_id),
+            (worker_id, now, worker_id),
         )
         conn.commit()
         return True
