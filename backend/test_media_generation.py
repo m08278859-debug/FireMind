@@ -48,21 +48,19 @@ class MediaGenerationTests(unittest.TestCase):
         self.assertIsNotNone(blocked_media_prompt_reason("Create a firearm image"))
         self.assertIsNone(blocked_media_prompt_reason("A peaceful cabin beside a lake"))
 
-    def test_image_generation_calls_provider_and_returns_png_bytes(self):
+    def test_image_generation_is_disabled_without_visual_review(self):
         client = FakeClient()
         with patch.dict(os.environ, {"HF_TOKEN": "test-token"}), patch("media_generation._client", return_value=client) as factory:
-            result = generate_image("A peaceful landscape")
-        self.assertTrue(result.startswith(b"\x89PNG"))
-        factory.assert_called_once_with("fal-ai")
-        self.assertEqual(client.image_args[1]["model"], DEFAULT_IMAGE_MODEL)
+            with self.assertRaises(Exception):
+                generate_image("A peaceful landscape")
+        factory.assert_not_called()
 
-    def test_video_generation_calls_provider_and_returns_mp4_bytes(self):
+    def test_video_generation_is_disabled_without_visual_review(self):
         client = FakeClient()
-        with patch.dict(os.environ, {"HF_TOKEN": "test-token"}), patch("media_generation._client", return_value=client):
-            result = generate_video("A peaceful landscape")
-        self.assertTrue(result.startswith(b"\x00\x00\x00\x18ftyp"))
-        self.assertEqual(client.video_args[1]["model"], DEFAULT_VIDEO_MODEL)
-        self.assertEqual(client.video_args[1]["num_frames"], 49)
+        with patch.dict(os.environ, {"HF_TOKEN": "test-token"}), patch("media_generation._client", return_value=client) as factory:
+            with self.assertRaises(Exception):
+                generate_video("A peaceful landscape")
+        factory.assert_not_called()
 
 
 if __name__ == "__main__":
