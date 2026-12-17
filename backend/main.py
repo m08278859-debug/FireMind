@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from safety_pipeline import (
@@ -30,11 +30,15 @@ from firemotion_router import (
     resolve_firemotion_engine,
     FireMotionRouteUnavailable,
 )
-from firemotion_local import (
-    render_firemotion,
-    renderer_status,
-    FireMotionRenderUnavailable,
-    FireMotionRenderError,
+from firemotion_local import renderer_status
+from firemotion_jobs import (
+    MAX_VIDEO_SECONDS,
+    MAX_JOB_SECONDS,
+    initialize_job_store,
+    start_worker,
+    submit_job,
+    get_job,
+    get_download,
 )
 
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
@@ -72,6 +76,13 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
+
+@app.on_event("startup")
+async def start_firemotion_worker() -> None:
+    # Persistent jobs and their output files live in the /data Docker volume.
+    initialize_job_store()
+    start_worker(FIREMIND_USAGE_DB)
+
 
 # Native Android clients do not need CORS. Browser clients must explicitly list
 # their HTTPS origins; wildcard origins are deliberately ignored.
@@ -517,9 +528,12 @@ async def animation_models(
                 "enabled": enabled,
                 "outputs": catalog["outputs"],
                 "targets": ["Blender", "MP4"],
+                "max_duration_seconds": MAX_VIDEO_SECONDS,
+                "max_generation_seconds": MAX_JOB_SECONDS,
+                "models_download_to_phone": False,
                 "description": (
-                    "Оригинальный стилизованный 3D-персонаж, студийная сцена, свет, "
-                    "камера и нейтральная анимация. Без платных API и внешних моделей."
+                    "Рендер выполняется на сервере. Телефон не скачивает веса моделей; "
+                    "он получает только метаданные задания и готовый файл."
                 ),
             }
         ],
@@ -606,57 +620,72 @@ async def animation_generate(
             detail=f"The {feature} quota ({exc.limit}) has been exhausted for this installation",
         ) from exc
 
-    consumed = False
     try:
-        result = await run_in_threadpool(
-            render_firemotion,
+        job = submit_job(
+            identity,
             prompt.strip(),
-            duration_seconds=duration,
-            output_format=output_format,
+            duration,
+            output_format,
+            reservation_id,
         )
-        media_bytes = result["bytes"]
-        mime_type = result["mime_type"]
-        file_name = result["file_name"]
-        if not isinstance(media_bytes, bytes) or not media_bytes or len(media_bytes) > 48 * 1024 * 1024:
-            raise FireMotionRenderError("The rendered animation failed FireMind output limits")
-
-        settle_reservation(identity, reservation_id, success=True, db_path=FIREMIND_USAGE_DB)
-        consumed = True
-        snapshot = get_usage_snapshot(identity, FIREMIND_USAGE_DB)
+        start_worker(FIREMIND_USAGE_DB)
         return JSONResponse(
-            status_code=200,
+            status_code=202,
             content={
-                "object": "firemind.generated_animation",
-                "type": "creator_3d_animation" if output_format == "mp4" else "editable_creator_project",
-                "model": "firemotion",
+                "object": "firemind.animation_job",
+                **job,
                 "engine": "blender-local",
-                "format": output_format,
-                "mime_type": mime_type,
-                "file_name": file_name,
-                "content_base64": base64.b64encode(media_bytes).decode("ascii"),
-                "media_validation": result["media_validation"],
-                "quota": {
-                    "limit": snapshot["features"][feature]["limit"],
-                    "used": snapshot["features"][feature]["used"],
-                    "remaining": snapshot["features"][feature]["remaining"],
-                },
-                "storage": "temporary_and_deleted_after_response",
                 "paid_provider": False,
+                "models_download_to_phone": False,
             },
         )
-    except HTTPException:
-        if not consumed:
-            settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
-        raise
-    except FireMotionRenderUnavailable as exc:
-        if not consumed:
-            settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
-        raise HTTPException(status_code=503, detail=str(exc)[:240]) from exc
-    except (FireMotionRenderError, PermissionError, ValueError) as exc:
-        if not consumed:
-            settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
-        raise HTTPException(status_code=400, detail=str(exc)[:240]) from exc
+    except RuntimeError as exc:
+        settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
+        raise HTTPException(status_code=429, detail=str(exc)[:240]) from exc
     except Exception as exc:
-        if not consumed:
-            settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
-        raise HTTPException(status_code=502, detail="FireMotion could not finish rendering this project") from exc
+        settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
+        raise HTTPException(status_code=503, detail="FireMotion queue is unavailable") from exc
+
+
+@app.get("/v1/animation/jobs/{job_id}")
+async def animation_job_status(
+    job_id: str,
+    authorization: str | None = Header(default=None),
+    install_id: str | None = Header(default=None, alias="X-FireMind-Install-ID"),
+) -> dict[str, Any]:
+    require_auth(authorization)
+    identity = require_install_identity(install_id)
+    enforce_request_rate(identity, limit=60)
+    job = get_job(job_id, identity)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Animation job was not found")
+    return {"object": "firemind.animation_job_status", **job, "max_generation_seconds": MAX_JOB_SECONDS}
+
+
+@app.get("/v1/animation/jobs/{job_id}/download")
+async def animation_job_download(
+    job_id: str,
+    authorization: str | None = Header(default=None),
+    install_id: str | None = Header(default=None, alias="X-FireMind-Install-ID"),
+):
+    require_auth(authorization)
+    identity = require_install_identity(install_id)
+    enforce_request_rate(identity, limit=10)
+    job = get_job(job_id, identity)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Animation job was not found")
+    if job["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Animation is not ready for download")
+    download = get_download(job_id, identity)
+    if download is None:
+        raise HTTPException(status_code=410, detail="The generated file is no longer available")
+    return FileResponse(
+        path=download["path"],
+        media_type=download["mime_type"],
+        filename=download["file_name"],
+        headers={
+            "Cache-Control": "no-store, private",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
