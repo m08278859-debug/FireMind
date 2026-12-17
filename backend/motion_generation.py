@@ -12,6 +12,8 @@ from typing import Any
 
 import httpx
 
+from safety_pipeline import inspect_generation_prompt, visual_output_review_available
+
 REPLICATE_API = "https://api.replicate.com/v1"
 DEFAULT_KIMODO_VERSION = "17111248e89aa145d768cc1e5f7baae228f69d854b996b860becfee287379545"
 MAX_MOTION_BYTES = 30 * 1024 * 1024
@@ -107,9 +109,14 @@ async def generate_kimodo_motion(
     duration = min(10.0, max(1.0, float(duration_seconds)))
     if not prompt.strip() or len(prompt) > 1600:
         raise ValueError("Prompt must contain 1 to 1600 characters")
+    policy = inspect_generation_prompt(prompt, "animation")
+    if policy.blocked:
+        raise ValueError(policy.reply)
     blocked = blocked_motion_prompt_reason(prompt)
     if blocked:
         raise ValueError(blocked)
+    if not visual_output_review_available():
+        raise MotionProviderNotConfigured("Generated animation is disabled until independent visual safety review is implemented")
 
     headers = {
         "Authorization": f"Bearer {token}",
@@ -232,9 +239,14 @@ async def generate_uthana_motion(
     duration = min(9.0, max(0.2, float(duration_seconds)))
     if not prompt.strip() or len(prompt) > 1600:
         raise ValueError("Prompt must contain 1 to 1600 characters")
+    policy = inspect_generation_prompt(prompt, "animation")
+    if policy.blocked:
+        raise ValueError(policy.reply)
     blocked = blocked_motion_prompt_reason(prompt)
     if blocked:
         raise ValueError(blocked)
+    if not visual_output_review_available():
+        raise MotionProviderNotConfigured("Generated animation is disabled until independent visual safety review is implemented")
 
     headers = {
         "Authorization": f"Bearer {token}",
