@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from model_connector import ModelRoute
 
 import main
 from motion_generation import (
@@ -183,7 +184,15 @@ class ApiSafetyGateTests(unittest.TestCase):
                 captured["messages"] = json["messages"]
                 return FakeResponse()
 
-        with patch("main.httpx.AsyncClient", FakeAsyncClient):
+        route = ModelRoute(
+            model_id="fire-1",
+            display_name="Fire 1",
+            provider="llama.cpp",
+            base_url="https://worker.example",
+            upstream_model="fire-1-worker",
+            health_path=None,
+        )
+        with patch("main.get_model", return_value=route), patch("main.httpx.AsyncClient", FakeAsyncClient):
             response = self.client.post(
                 "/v1/chat/completions",
                 headers=HEADERS,
