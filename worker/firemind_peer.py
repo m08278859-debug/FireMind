@@ -120,17 +120,53 @@ def heartbeat(client: httpx.Client, worker: dict[str, str], active_job_id: str |
     response.raise_for_status()
 
 
+def _model_environment() -> dict[str, str]:
+    environment = os.environ.copy()
+    # Do not expose FireMind enrollment or worker credentials to the model process.
+    for secret_name in (
+        "FIREMIND_P2P_ENROLLMENT_TOKEN",
+        "FIREMIND_P2P_ADMIN_TOKEN",
+        "FIREMIND_API_URL",
+        "FIREMIND_P2P_WORKER_TOKEN",
+        "FIREMIND_P2P_WORKER_TOKEN_FILE",
+    ):
+        environment.pop(secret_name, None)
+    environment.setdefault("TEXT_ENCODER_DEVICE", "cpu")
+    return environment
+
+
+def resolve_kimodo_cli() -> str:
+    cli = shutil.which(KIMODO_CLI) if not Path(KIMODO_CLI).is_file() else KIMODO_CLI
+    if not cli:
+        raise RuntimeError(
+            "kimodo_gen was not found. Install the official NVIDIA Kimodo environment before joining the mesh."
+        )
+    try:
+        completed = subprocess.run(
+            [cli, "--help"],
+            cwd=None,
+            env=_model_environment(),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+            check=False,
+            shell=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError("The local Kimodo CLI could not be started safely.") from exc
+    if completed.returncode != 0:
+        raise RuntimeError("The local Kimodo CLI health check failed. Fix the worker installation before registering.")
+    return str(Path(cli).resolve())
+
+
 def _run_kimodo(prompt: str, duration: float) -> bytes:
     if not prompt or len(prompt) > 1600 or prompt.lstrip().startswith("-"):
         raise ValueError("Prompt length or first argument is invalid.")
     if not 1.0 <= duration <= 10.0:
         raise ValueError("Motion duration is outside the supported range.")
 
-    cli = shutil.which(KIMODO_CLI) if not Path(KIMODO_CLI).is_file() else KIMODO_CLI
-    if not cli:
-        raise RuntimeError(
-            "kimodo_gen was not found. Install the official NVIDIA Kimodo environment on this worker first."
-        )
+    cli = resolve_kimodo_cli()
 
     with tempfile.TemporaryDirectory(prefix="firemind-kimodo-") as workdir:
         output_stem = Path(workdir) / "firemotion"
@@ -145,16 +181,7 @@ def _run_kimodo(prompt: str, duration: float) -> bytes:
             "--bvh",
             "--bvh_standard_tpose",
         ]
-        environment = os.environ.copy()
-        # Do not expose FireMind enrollment or worker credentials to the model process.
-        for secret_name in (
-            "FIREMIND_P2P_ENROLLMENT_TOKEN",
-            "FIREMIND_API_URL",
-            "FIREMIND_P2P_WORKER_TOKEN",
-            "FIREMIND_P2P_WORKER_TOKEN_FILE",
-        ):
-            environment.pop(secret_name, None)
-        environment.setdefault("TEXT_ENCODER_DEVICE", "cpu")
+        environment = _model_environment()
         completed = subprocess.run(
             args,
             cwd=workdir,
@@ -242,6 +269,12 @@ def main() -> int:
     try:
         API_BASE = validate_api_base(API_BASE)
     except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    try:
+        resolve_kimodo_cli()
+    except Exception as exc:
         print(str(exc), file=sys.stderr)
         return 2
 
