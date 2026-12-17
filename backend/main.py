@@ -37,6 +37,8 @@ from p2p_mesh import (
     queued_jobs,
     register_worker,
     revoke_worker,
+    terminal_jobs_pending_quota_settlement,
+    mark_quota_settled,
 )
 
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
@@ -116,6 +118,33 @@ def require_install_identity(install_id: str | None) -> str:
         raise HTTPException(status_code=400, detail="A valid installation ID is required") from exc
 
 
+def reconcile_p2p_quota_reservations() -> None:
+    """Settle terminal P2P jobs even when the Android client closed before polling."""
+    try:
+        jobs = terminal_jobs_pending_quota_settlement()
+    except Exception:
+        # Keep normal chat/model endpoints available if the optional P2P store is unavailable.
+        return
+    for job in jobs:
+        try:
+            reservation_id = job.get("reservation_id")
+            identity = job.get("requester_hash")
+            if not isinstance(reservation_id, str) or not reservation_id:
+                continue
+            if not isinstance(identity, str) or not identity:
+                continue
+            settle_reservation(
+                identity,
+                reservation_id,
+                success=job.get("status") == "completed",
+                db_path=FIREMIND_USAGE_DB,
+            )
+            mark_quota_settled(str(job["job_id"]))
+        except Exception:
+            # The next authenticated request will retry this idempotent settlement.
+            continue
+
+
 def enforce_request_rate(client_hash: str, *, limit: int = 30) -> None:
     try:
         check_request_rate(client_hash, FIREMIND_USAGE_DB, limit=limit)
@@ -177,6 +206,7 @@ async def usage(
 ) -> dict[str, Any]:
     require_auth(authorization)
     identity = require_install_identity(install_id)
+    reconcile_p2p_quota_reservations()
     snapshot = get_usage_snapshot(identity, FIREMIND_USAGE_DB)
     media_status = media_configuration_status()
     p2p_peers = online_workers()
@@ -513,6 +543,7 @@ async def p2p_status(
 ) -> dict[str, Any]:
     require_auth(authorization)
     identity = require_install_identity(install_id)
+    reconcile_p2p_quota_reservations()
     enforce_request_rate(identity, limit=20)
     peers = online_workers()
     return {
@@ -697,6 +728,7 @@ async def animation_models(
 ) -> dict[str, Any]:
     require_auth(authorization)
     identity = require_install_identity(install_id)
+    reconcile_p2p_quota_reservations()
     enforce_request_rate(identity, limit=20)
     peers = online_workers()
     capability = "kimodo-soma-rp-v1.2-bvh"
@@ -743,6 +775,7 @@ async def animation_generate(
 ) -> JSONResponse:
     require_auth(authorization)
     identity = require_install_identity(install_id)
+    reconcile_p2p_quota_reservations()
     enforce_request_rate(identity, limit=3)
 
     if not _p2p_release_enabled():
@@ -835,6 +868,7 @@ async def animation_job_status(
 ) -> JSONResponse:
     require_auth(authorization)
     identity = require_install_identity(install_id)
+    reconcile_p2p_quota_reservations()
     enforce_request_rate(identity, limit=40)
     job = get_job(job_id, identity)
     if job is None:
