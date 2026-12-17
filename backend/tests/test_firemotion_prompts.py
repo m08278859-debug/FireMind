@@ -25,7 +25,7 @@ class FireMotionPromptTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_firemotion_prompt(" ", "glb")
         with self.assertRaises(ValueError):
-            build_firemotion_prompt("x" * 1601, "glb")
+            build_firemotion_prompt("x" * 8001, "glb")
 
     def test_unsupported_output_is_rejected(self):
         with self.assertRaises(ValueError):
