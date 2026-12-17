@@ -26,7 +26,13 @@ ALLOWED_ORIGINS = [
     if item.strip() and item.strip() != "*"
 ]
 
-app = FastAPI(title="FireMind API", version="0.2.0")
+app = FastAPI(
+    title="FireMind API",
+    version="0.2.0",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 
 # Native Android clients do not need CORS. Browser clients must explicitly list
 # their HTTPS origins; wildcard origins are deliberately ignored.
