@@ -31,7 +31,7 @@ These 45 rules are transparent heuristic checks, **not** 45 independent ML model
 - Six third-party cloud safety models: disabled. No chat prompts are sent to external moderation providers.
 - P2P discovery and distributed inference: not implemented. The model connector can route to manually configured private workers, but there is no peer discovery, worker authentication or NAT traversal.
 - Public file-upload endpoint: not implemented. A temporary staging primitive exists with cleanup tests, but no file format processor is exposed.
-- Text-to-image and text-to-video API routes are implemented through Hugging Face Inference Providers (FLUX.1-schnell and Wan2.2-TI2V-5B defaults). They require a server-side HF token with Inference Providers permission and provider credits; no model weights are placed in the APK.
+- Image/video provider adapters exist, but all generated-media routes fail closed because FireMind does not yet have a validated visual moderation model. Prompts are screened, but generated pixels and frames are not independently reviewed; no image/video bytes are returned until that gap is closed.
 - Deep reasoning is not connected. Image and video generation reserve/consume their 59-per-installation quotas on successful provider output and refund a reserved slot if the provider fails.
 - No production inference host is provisioned.
 
@@ -79,7 +79,7 @@ The quota reservation helpers are ready for generation services to reserve a slo
 
 ## Image and video generation
 
-The backend exposes POST /v1/generations/image and POST /v1/generations/video. Both accept a JSON body containing a prompt and return the generated file as base64 in the response. The default image route uses black-forest-labs/FLUX.1-schnell through fal-ai. The default video route uses Wan-AI/Wan2.2-TI2V-5B through fal-ai. These defaults are configurable with HF_IMAGE_MODEL, HF_IMAGE_PROVIDER, HF_VIDEO_MODEL, and HF_VIDEO_PROVIDER.
+The backend contains POST /v1/generations/image and POST /v1/generations/video routes and provider adapters. At present, both routes return HTTP 503 before calling a provider because generated visual output is not independently safety-reviewed. Do not treat the provider's own moderation, MIME type, or file signature as a visual safety review.
 
 Set a fine-grained HF_TOKEN only on the server, with Hugging Face's "Make calls to Inference Providers" permission. Never include it in the Android APK or repository. Provider use consumes credits. Hugging Face currently lists no monthly Inference Providers credits for free accounts, so the responsible adult project operator must check available credits and set a spending cap before enabling it. The app must not be used to configure billing or purchase credits by a minor.
 
@@ -129,3 +129,10 @@ The API enforces installation quotas, request rate limits, output size checks, p
 ## Android support
 
 The native experimental runtimes use POSIX spawn support from Android API 28; the Android app requires Android 9 (API 28) or later. Cloud FireMotion requires an HTTPS FireMind API endpoint and network access. No motion model weights are downloaded to the phone in the current Animation Studio flow.
+
+
+## Shared model safety update
+
+The shared backend/safety_pipeline.py is used by the universal text model, both 3D motion models (Kimodo and Uthana), Wan video and image prompts. It applies the original FM01–FM45 filters plus additional age-appropriate restrictions. The universal model's generated text is checked again before it is returned.
+
+Generated image, video and 3D animation files remain fail-closed. Prompt screening cannot verify actual frames, textures or embedded media, and there is no validated visual moderation model integrated yet. The public release gate remains closed; generation endpoints do not return unreviewed media, even in development mode. See SHARED_SAFETY_PIPELINE.md.
