@@ -228,7 +228,7 @@ private fun FireMotionCloudScreen(
             Text("FIREMIND • FREE SELF-HOSTED STUDIO", color = Color(0xFF48D9CB), fontSize = 11.sp)
             Text("FireMotion", color = Color.White, fontSize = 27.sp)
             Text(
-                "SprongMotion генерирует движения на CPU сервера, Blender создаёт сцену и рендерит видео. Веса моделей не скачиваются на телефон. Blockbench остаётся редактором моделей.",
+                "SprongMotion генерирует движения на CPU сервера, Blender собирает сцену и рендерит видео. Веса моделей не скачиваются на телефон. ZIP проекта содержит анимированный .bbmodel для Blockbench и полную сцену .blend для Blender.",
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
 
@@ -312,7 +312,7 @@ private fun FireMotionCloudScreen(
             )
             Text(
                 if (format == "project-zip")
-                    "ZIP включает MP4, сцену Blender с ригом и анимацией (.blend), статическую модель OBJ/MTL для Blockbench, раскадровку и инструкции."
+                    "ZIP включает MP4, полную сцену Blender (.blend), анимированную блочную модель с костями и ключами (.bbmodel), статическую копию сетки OBJ/MTL, раскадровку и инструкции."
                 else
                     "MP4 • 1280×720 • 24 кадра/с. До 1 часа видео; сервер выполняет задание не более 30 часов.",
                 color = Color(0xFFADB8CA), fontSize = 11.sp
