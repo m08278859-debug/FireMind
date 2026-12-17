@@ -16,7 +16,7 @@ MAX_SHOTS = 24
 _ACTIONS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("run", re.compile(r"\b(run|runs|running|sprint|sprints)\b|бежит|побежал|мчится", re.I)),
     ("jump", re.compile(r"\b(jump|jumps|jumping|leap|leaps)\b|прыгает|подпрыг|перепрыг", re.I)),
-    ("walk", re.compile(r"\b(walk|walks|walking|enter|enters|leaves)\b|ид[её]т|шагает|заходит|уходит", re.I)),
+    ("walk", re.compile(r"\b(walk|walks|walking|enter|enters|leaves)\b|ид[её]т|шагает|заходит|входит|вош[её]л|вошла|уходит", re.I)),
     ("wave", re.compile(r"\b(wave|waves|waving|hello|greet|greeting)\b|привет|машет|помах|здорова", re.I)),
     ("point", re.compile(r"\b(point|points|pointing|show|shows)\b|указывает|показывает|указал", re.I)),
     ("dance", re.compile(r"\b(dance|dancing|groove)\b|танц|двигается\s+под\s+музык", re.I)),
@@ -33,7 +33,7 @@ _ENVIRONMENTS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("lab", re.compile(r"\b(lab|laboratory|science|experiment)\b|лаборатор|эксперимент|уч[её]н", re.I)),
     ("cave", re.compile(r"\b(cave|mine|cavern|tunnel)\b|пещер|шахт|тоннел", re.I)),
     ("space", re.compile(r"\b(space|planet|spaceship|orbit)\b|космос|планет|корабл|орбит", re.I)),
-    ("stage", re.compile(r"\b(stage|concert|spotlight)\b|сцен|концерт|софит", re.I)),
+    ("stage", re.compile(r"\b(stage|concert|spotlight)\b|концерт|софит|театр", re.I)),
     ("studio", re.compile(r"\b(studio|gaming|stream|podcast)\b|студи|игров|стрим|подкаст", re.I)),
 )
 _SCENE_HEADING = re.compile(
