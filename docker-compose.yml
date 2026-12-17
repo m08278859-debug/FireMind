@@ -46,6 +46,7 @@ services:
       FIREMIND_ENV: ${FIREMIND_ENV:-production}
       FIREMIND_ID_PEPPER: ${FIREMIND_ID_PEPPER:?Set a unique random FIREMIND_ID_PEPPER of at least 32 characters}
       FIREMIND_USAGE_DB: /data/usage.sqlite3
+      FIREMIND_ANIMATION_STORAGE: /data/firemotion
     volumes:
       - firemind-data:/data
     ports:
