@@ -141,6 +141,13 @@ class P2PMeshTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         self.assertEqual(result["sha256"], completed["sha256"])
         self.assertEqual(base64.b64decode(result["content_base64"]), VALID_BVH)
+        pending = p2p_mesh.terminal_jobs_pending_quota_settlement()
+        self.assertIn(job_id, [item["job_id"] for item in pending])
+        self.assertTrue(p2p_mesh.mark_quota_settled(job_id))
+        self.assertNotIn(
+            job_id,
+            [item["job_id"] for item in p2p_mesh.terminal_jobs_pending_quota_settlement()],
+        )
 
     def test_invalid_result_format_is_rejected(self):
         worker = self.register()
