@@ -36,12 +36,13 @@ class FireMotionRouterTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         resolve_firemotion_engine(output, 5)
 
-    def test_duration_is_bounded(self):
+    def test_one_hour_video_and_30_hour_render_window_are_supported(self):
         with patch("firemotion_router.renderer_status", return_value={
             "configured": True, "formats": ["mp4", "project-zip"],
         }):
+            self.assertEqual(resolve_firemotion_engine("mp4", 3600), "blender-local")
             with self.assertRaises(ValueError):
-                resolve_firemotion_engine("mp4", 9)
+                resolve_firemotion_engine("mp4", 3601)
 
     def test_missing_blender_fails_closed(self):
         with patch("firemotion_router.renderer_status", return_value={
