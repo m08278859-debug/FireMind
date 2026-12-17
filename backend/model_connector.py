@@ -72,6 +72,7 @@ class ModelRegistry:
             raise ValueError("Model registry must contain a models array")
 
         routes: list[ModelRoute] = []
+        seen_ids: set[str] = set()
         for item in raw["models"]:
             if not isinstance(item, dict) or item.get("enabled", True) is not True:
                 continue
@@ -85,6 +86,9 @@ class ModelRegistry:
 
             if not isinstance(model_id, str) or not _ID_RE.fullmatch(model_id):
                 raise ValueError("Model registry contains an invalid model ID")
+            if model_id in seen_ids:
+                raise ValueError("Model registry contains a duplicate model ID")
+            seen_ids.add(model_id)
             if not isinstance(display_name, str) or not display_name.strip() or len(display_name) > 80:
                 raise ValueError("Model display_name must contain 1 to 80 characters")
             if not isinstance(provider, str) or not provider.strip() or len(provider) > 40:
@@ -98,7 +102,9 @@ class ModelRegistry:
             ):
                 raise ValueError("Model health_path must be a local path or null")
 
-            parsed = urlsplit(base_url or "")
+            if not isinstance(base_url, str):
+                raise ValueError("Model base_url must be a URL string")
+            parsed = urlsplit(base_url)
             if parsed.scheme not in {"http", "https"} or not parsed.hostname:
                 raise ValueError("Model base_url must be an absolute HTTP(S) URL")
             if parsed.username or parsed.password or parsed.query or parsed.fragment:
@@ -142,6 +148,7 @@ class ModelRegistry:
                 "provider": route.provider,
             }
             for route in self._routes.values()
+            if not route.api_key_env or os.getenv(route.api_key_env, "").strip()
         ]
 
 
