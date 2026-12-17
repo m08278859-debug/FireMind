@@ -22,13 +22,14 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install YAML validator
-        run: python -m pip install --disable-pip-version-check PyYAML
+      - name: Install validators
+        run: python -m pip install --disable-pip-version-check PyYAML -r backend/requirements.txt
 
       - name: Check shell and Python syntax
         run: |
           bash -n infra/oracle/bootstrap.sh
-          python -m py_compile infra/download_model.py
+          python -m py_compile infra/download_model.py backend/main.py backend/security_core.py
+          python -m unittest discover -s backend -p "test_*.py" -v
 
       - name: Validate deployment YAML
         run: |
