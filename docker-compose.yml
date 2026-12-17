@@ -3,7 +3,6 @@ services:
     image: python:3.12-slim
     environment:
       MODEL_URL: ${MODEL_URL:-https://huggingface.co/Fire100/Fire_1/resolve/main/qwen2.5-coder-0.5b-instruct-q4_k_m%20(1).gguf}
-      HF_TOKEN: ${HF_TOKEN:-}
     volumes:
       - firemind-model:/models
       - ./infra/download_model.py:/scripts/download_model.py:ro
@@ -47,14 +46,6 @@ services:
       FIREMIND_ENV: ${FIREMIND_ENV:-production}
       FIREMIND_ID_PEPPER: ${FIREMIND_ID_PEPPER:?Set a unique random FIREMIND_ID_PEPPER of at least 32 characters}
       FIREMIND_USAGE_DB: /data/usage.sqlite3
-      HF_TOKEN: ${HF_TOKEN:-}
-      HF_IMAGE_MODEL: ${HF_IMAGE_MODEL:-black-forest-labs/FLUX.1-schnell}
-      HF_IMAGE_PROVIDER: ${HF_IMAGE_PROVIDER:-fal-ai}
-      HF_VIDEO_MODEL: ${HF_VIDEO_MODEL:-Wan-AI/Wan2.2-TI2V-5B}
-      HF_VIDEO_PROVIDER: ${HF_VIDEO_PROVIDER:-fal-ai}
-      REPLICATE_API_TOKEN: ${REPLICATE_API_TOKEN:-}
-      FIREMOTION_KIMODO_VERSION: ${FIREMOTION_KIMODO_VERSION:-17111248e89aa145d768cc1e5f7baae228f69d854b996b860becfee287379545}
-      FIREMOTION_UTHANA_ENABLED: ${FIREMOTION_UTHANA_ENABLED:-0}
     volumes:
       - firemind-data:/data
     ports:
