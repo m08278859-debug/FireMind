@@ -1376,8 +1376,27 @@ def write_blockbench_motion(path):
     duration_seconds = min(float(cfg.get("duration", 2.0)), 60.0)
     sample_rate = 12.0
     sample_count = min(721, max(2, int(math.ceil(duration_seconds * sample_rate)) + 1))
-    conversion = Matrix(((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0)))
+    conversion = Matrix((
+        (1.0, 0.0, 0.0, 0.0),
+        (0.0, 0.0, 1.0, 0.0),
+        (0.0, -1.0, 0.0, 0.0),
+        (0.0, 0.0, 0.0, 1.0),
+    ))
     inverse_conversion = conversion.inverted()
+    bone_parents = {
+        "root": None,
+        "spine": "root",
+        "head": "spine",
+        "upper_arm.L": "spine",
+        "lower_arm.L": "upper_arm.L",
+        "upper_arm.R": "spine",
+        "lower_arm.R": "upper_arm.R",
+        "upper_leg.L": "root",
+        "lower_leg.L": "upper_leg.L",
+        "upper_leg.R": "root",
+        "lower_leg.R": "upper_leg.R",
+    }
+    blockbench_scale = 14.5
     bone_rest = {}
     for name in bone_names:
         rest_bone = rig.data.bones[name]
@@ -1396,12 +1415,30 @@ def write_blockbench_motion(path):
             )
             scene.frame_set(frame_number)
             bpy.context.view_layer.update()
+            world_deltas = {}
+            for name in bone_names:
+                rest_matrix = rig.data.bones[name].matrix_local.copy()
+                pose_matrix = rig.pose.bones[name].matrix.copy()
+                # Map the rest bone frame to its evaluated pose in armature space.
+                # This includes parent motion, unlike matrix_basis alone.
+                delta = pose_matrix @ rest_matrix.inverted()
+                world_deltas[name] = conversion @ delta @ inverse_conversion
             transforms = {}
             for name in bone_names:
-                basis = rig.pose.bones[name].matrix_basis.copy()
-                converted_rotation = conversion @ basis.to_3x3() @ inverse_conversion
-                rotation_euler = converted_rotation.to_euler("XYZ")
-                converted_position = conversion @ basis.to_translation()
+                parent_name = bone_parents[name]
+                local_delta = (
+                    world_deltas[name]
+                    if parent_name is None
+                    else world_deltas[parent_name].inverted() @ world_deltas[name]
+                )
+                local_rotation = local_delta.to_3x3()
+                rotation_euler = local_rotation.to_euler("XYZ")
+                rest_head = rig.data.bones[name].head_local
+                pivot = (conversion.to_3x3() @ rest_head) * blockbench_scale
+                translation = local_delta.to_translation() * blockbench_scale
+                # Convert a matrix translation into a Blockbench group's pivot-relative
+                # position channel so nested groups preserve the exact parent-child delta.
+                position_offset = translation - pivot + local_rotation @ pivot
                 transforms[name] = {
                     "rotation_degrees": [
                         math.degrees(rotation_euler.x),
@@ -1409,9 +1446,9 @@ def write_blockbench_motion(path):
                         math.degrees(rotation_euler.z),
                     ],
                     "position": [
-                        float(converted_position.x),
-                        float(converted_position.y),
-                        float(converted_position.z),
+                        float(position_offset.x),
+                        float(position_offset.y),
+                        float(position_offset.z),
                     ],
                 }
             samples.append({
