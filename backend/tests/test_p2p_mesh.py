@@ -160,8 +160,13 @@ class P2PMeshTests(unittest.TestCase):
     def test_worker_failure_requeues_task_and_stops_after_three_attempts(self):
         workers = [self.register("retry-peer-" + str(index)) for index in range(3)]
         job_id = self.enqueue()
-        states = []
-        for worker in workers:
+        first_job = p2p_mesh.claim_job(workers[0]["worker_id"])
+        self.assertEqual(first_job["job_id"], job_id)
+        self.assertEqual(p2p_mesh.fail_job(workers[0]["worker_id"], job_id, "temporary local model failure"), "queued")
+        # A worker that already failed this task is skipped while another peer is available.
+        self.assertIsNone(p2p_mesh.claim_job(workers[0]["worker_id"]))
+        states = ["queued"]
+        for worker in workers[1:]:
             job = p2p_mesh.claim_job(worker["worker_id"])
             self.assertEqual(job["job_id"], job_id)
             state = p2p_mesh.fail_job(worker["worker_id"], job_id, "temporary local model failure")
