@@ -117,7 +117,7 @@ Nova: Я активирую панель.""",
     def test_blender_renders_and_validates_a_real_mp4(self):
         from firemotion_local import render_firemotion
         result = render_firemotion(
-            "A friendly gaming creator waves hello in a neon studio.",
+            "A friendly Minecraft gaming creator waves hello in a voxel studio.",
             duration_seconds=2,
             output_format="mp4",
         )
