@@ -85,6 +85,8 @@ class FireMotionLocalTests(unittest.TestCase):
         self.assertEqual(plan["character"], "original_voxel_creator")
         self.assertIn('VOXEL_STYLE = cfg.get("visual_style") == "voxel"', _BLENDER_SCRIPT)
         self.assertIn("bpy.ops.mesh.primitive_cube_add(size=1, location=location)", _BLENDER_SCRIPT)
+        self.assertIn("if VOXEL_STYLE:", _BLENDER_SCRIPT)
+        self.assertIn("radius * 2.0, radius * 2.0, depth", _BLENDER_SCRIPT)
 
     def test_story_plan_passes_cast_and_props_to_the_blender_scene(self):
         plan = build_scene_plan(
@@ -99,7 +101,10 @@ Nova: Я активирую панель.""",
         self.assertIn("control", plan["unique_props"])
         self.assertTrue({"props", "speaker_index", "camera_move"} <= set(plan["shots"][0]))
         self.assertIn("FPS = int(cfg.get(\"fps\", 24))", _BLENDER_SCRIPT)
-        self.assertIn("companion_rig.animation_data.action = rig.animation_data.action", _BLENDER_SCRIPT)
+        self.assertIn("companion_rig.animation_data_clear()", _BLENDER_SCRIPT)
+        self.assertIn("companion_is_speaking", _BLENDER_SCRIPT)
+        self.assertIn("primary_is_listening", _BLENDER_SCRIPT)
+        self.assertIn("companion_head.rotation_euler", _BLENDER_SCRIPT)
         self.assertIn("focus_x = -0.86 if speaker_index % 2 == 0 else 0.86", _BLENDER_SCRIPT)
         self.assertIn("Dialogue framing follows the active speaker", _BLENDER_SCRIPT)
 
