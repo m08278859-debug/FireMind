@@ -67,6 +67,16 @@ Nova активирует компьютер и изучает карту."""
         self.assertTrue(all(shot["camera_move"] for shot in board["shots"]))
         self.assertIn("interaction", {shot["beat"] for shot in board["shots"]})
 
+    def test_fall_sneak_and_emotion_are_parsed(self):
+        board = build_storyboard(
+            "Сцена 1 — лес\\nГерой крадётся по лесу.\\nСцена 2 — пещера\\nГерой спотыкается и тревожится.",
+            12,
+        )
+        self.assertIn("sneak", board["unique_actions"])
+        self.assertIn("fall", board["unique_actions"])
+        self.assertEqual(board["shots"][-1]["expression"], "worried")
+        self.assertEqual(board["shots"][-1]["camera"], "low")
+
     def test_control_panel_alias_is_detected_as_interactable_prop(self):
         board = build_storyboard(
             "Сцена 1 — лаборатория\nNova: Активирует панель управления.",
