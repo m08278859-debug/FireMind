@@ -67,6 +67,13 @@ Nova активирует компьютер и изучает карту."""
         self.assertTrue(all(shot["camera_move"] for shot in board["shots"]))
         self.assertIn("interaction", {shot["beat"] for shot in board["shots"]})
 
+    def test_control_panel_alias_is_detected_as_interactable_prop(self):
+        board = build_storyboard(
+            "Сцена 1 — лаборатория\\nNova: Активирует панель управления.",
+            8,
+        )
+        self.assertIn("control", board["unique_props"])
+
     def test_script_is_plain_text_and_bounded(self):
         with self.assertRaises(ValueError):
             build_storyboard(" ", 5)
