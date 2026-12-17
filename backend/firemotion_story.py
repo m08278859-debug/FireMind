@@ -107,31 +107,24 @@ def _extract_caption(block: str) -> str:
 
 
 def _split_blocks(script: str) -> list[str]:
-    lines = script.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    """Turn screenplay lines into beats while carrying the current scene heading."""
+    lines = script.replace("\\r\\n", "\\n").replace("\\r", "\\n").split("\\n")
+    scene_heading = ""
     blocks: list[str] = []
-    current: list[str] = []
-    for line in lines:
-        trimmed = line.strip()
-        if not trimmed:
-            if current:
-                blocks.append("\n".join(current))
-                current = []
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line:
             continue
-        if _SCENE_HEADING.match(trimmed) and current:
-            blocks.append("\n".join(current))
-            current = []
-        current.append(trimmed)
-    if current:
-        blocks.append("\n".join(current))
-
-    expanded: list[str] = []
-    for block in blocks:
-        if "\n" in block:
-            expanded.append(block)
+        if _SCENE_HEADING.match(line):
+            scene_heading = line
             continue
-        sentences = re.split(r"(?<=[.!?…])\s+(?=[A-ZА-ЯЁ0-9«\"—])", block)
-        expanded.extend(item.strip() for item in sentences if item.strip())
-    return expanded or [script.strip()]
+        sentences = re.split(r"(?<=[.!?…])\\s+(?=[A-ZА-ЯЁ0-9«\"—])", line)
+        for sentence in sentences:
+            beat = sentence.strip()
+            if not beat:
+                continue
+            blocks.append(f"{scene_heading}\\n{beat}" if scene_heading else beat)
+    return blocks or [script.strip()]
 
 
 def _first_match(text: str, patterns: tuple[tuple[str, re.Pattern[str]], ...], default: str) -> str:
@@ -162,7 +155,7 @@ def _camera_for_shot(
     environment: str,
     seed: int,
 ) -> str:
-    if index == 0 and total > 2:
+    if index == 0 and total > 1:
         return "wide"
     if action in {"run", "walk", "climb"}:
         return "tracking"
@@ -245,7 +238,7 @@ def build_storyboard(script: str, duration_seconds: float) -> dict[str, Any]:
         )
         props = _detect_props(chunk)
         camera = _camera_for_shot(index, len(chunks), action, expression, speaker, environment, seed)
-        speaker_index = speakers.index(speaker) if speaker in speakers else 0
+        speaker_index = min(speakers.index(speaker), 1) if speaker in speakers else 0
         caption = f"{speaker}: {dialogue}" if speaker and dialogue else dialogue
         shots.append({
             "index": index + 1,
@@ -269,7 +262,7 @@ def build_storyboard(script: str, duration_seconds: float) -> dict[str, Any]:
         "seed": seed,
         "shot_count": len(shots),
         "shots": shots,
-        "cast": speakers[:4],
+        "cast": speakers[:2],
         "unique_actions": list(dict.fromkeys(item["action"] for item in shots)),
         "unique_environments": list(dict.fromkeys(item["environment"] for item in shots)),
         "unique_props": list(dict.fromkeys(prop for item in shots for prop in item["props"])),
