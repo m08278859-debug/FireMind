@@ -281,7 +281,7 @@ async def chat_completions(
             raise HTTPException(status_code=404, detail="Requested model is not available")
 
     # The 45 deterministic local rules run before any model request.
-    # Six external model providers remain disabled; no prompts leave this host.
+    # A selected hosted Hugging Face route receives the prompt outside this host.
     for message in messages:
         if message["role"] != "user":
             continue
