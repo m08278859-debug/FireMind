@@ -106,15 +106,17 @@ The repository also retains the earlier SprongMotion-14M Android prototype and i
 The current Animation Studio hub opens a separate cloud module. Its model weights are not downloaded to Android.
 
 - Kimodo text-to-motion is hosted through Replicate and returns animated 3D skeletal motion as GLB or BVH.
+- Uthana Diffusion v2 is an optional paid Replicate model that returns a rigged biped animation as GLB or FBX. It is disabled by default and requires an explicit server-operator setting; the model provider lists per-output pricing, which must be reviewed by the adult operator before any enablement.
 - Wan 2.2 uses the existing Hugging Face Inference Providers video route and returns MP4. MP4 is a rendered clip, not editable 3D keyframes.
 - Blender can import GLB/BVH for review and retargeting. The result still needs a suitable target rig and manual animation cleanup.
 - Blockbench remains bundled as an editor; compatible files must be imported manually. Arbitrary rig retargeting is not implemented.
 - Direct Source Filmmaker project export is not implemented.
 
-The Kimodo deployment is an unofficial community deployment of NVIDIA Kimodo, not an official NVIDIA-operated service. It generates skeletal motion, not finished characters, facial acting, or complete scenes. It cannot guarantee professional quality on every prompt. Production polish still requires a character rig, retargeting, contact correction, timing, arcs, staging, and animator review.
+The Kimodo deployment is an unofficial community deployment of NVIDIA Kimodo, not an official NVIDIA-operated service. It generates skeletal motion, not finished characters, facial acting, or complete scenes. Uthana Diffusion v2 is an optional paid model that outputs a rigged biped clip; it still does not generate facial animation or scene physics. Neither model guarantees professional quality on every prompt. Production polish still requires rig validation, retargeting, contact correction, timing, arcs, staging, and animator review.
 
 Server-only configuration:
 - `REPLICATE_API_TOKEN` enables Kimodo.
+- `FIREMOTION_UTHANA_ENABLED=1` explicitly enables the optional paid Uthana model; it defaults to `0`.
 - `HF_TOKEN` enables the existing Wan video route.
 - Provider requests may consume credits. Only the responsible adult project operator should manage provider accounts, credits, and server secrets. Tokens must never be embedded in the APK or committed to Git.
 
