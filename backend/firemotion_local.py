@@ -21,7 +21,7 @@ from typing import Any
 from safety_pipeline import inspect_generation_prompt
 
 MAX_PROMPT_CHARS = 1600
-MAX_OUTPUT_BYTES = 5 * 1024 * 1024 * 1024
+MAX_OUTPUT_BYTES = 4 * 1024 * 1024 * 1024
 MAX_INLINE_OUTPUT_BYTES = 48 * 1024 * 1024
 MAX_RENDER_WALL_SECONDS = 30 * 60 * 60
 RENDER_SECONDS_MIN = 2.0
@@ -538,7 +538,12 @@ bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 bpy.ops.render.render(animation=True)
 '''
 
-def _run(command: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
+def _run(
+    command: list[str],
+    *,
+    timeout: int,
+    capture_output: bool = True,
+) -> subprocess.CompletedProcess[str]:
     # Do not pass server API keys or other process secrets into Blender/ffprobe.
     safe_env = {
         "PATH": os.getenv("PATH", "/usr/bin:/bin"),
@@ -550,8 +555,10 @@ def _run(command: list[str], *, timeout: int) -> subprocess.CompletedProcess[str
     }
     try:
         return subprocess.run(
-            command, check=False, capture_output=True, text=True,
-            timeout=timeout, env=safe_env,
+            command, check=False,
+            stdout=subprocess.PIPE if capture_output else subprocess.DEVNULL,
+            stderr=subprocess.PIPE if capture_output else subprocess.DEVNULL,
+            text=True, timeout=timeout, env=safe_env,
         )
     except subprocess.TimeoutExpired as exc:
         raise FireMotionRenderError("The animation render exceeded its time limit") from exc
@@ -662,7 +669,12 @@ def render_firemotion_to_path(
     if not _RENDER_LOCK.acquire(blocking=False):
         raise FireMotionRenderUnavailable("FireMotion is already rendering another job; try again shortly")
     try:
-        with tempfile.TemporaryDirectory(prefix="firemotion-") as directory:
+        free_bytes = shutil.disk_usage(destination.parent).free
+        reserve_bytes = 512 * 1024 * 1024
+        required_bytes = reserve_bytes + (MAX_OUTPUT_BYTES if output_format == "mp4" else 2 * MAX_OUTPUT_BYTES)
+        if free_bytes < required_bytes:
+            raise FireMotionRenderUnavailable("Not enough free server disk space for this FireMotion project")
+        with tempfile.TemporaryDirectory(prefix="firemotion-", dir=str(destination.parent)) as directory:
             work = Path(directory)
             config_path = work / "scene-plan.json"
             script_path = work / "firemotion_scene.py"
@@ -675,7 +687,11 @@ def render_firemotion_to_path(
                 blender, "--background", "--factory-startup", "--python",
                 str(script_path), "--", str(config_path), str(output_base), str(blend_path),
             ]
-            rendered = _run(command, timeout=min(int(timeout_seconds), MAX_RENDER_WALL_SECONDS))
+            rendered = _run(
+                command,
+                timeout=min(int(timeout_seconds), MAX_RENDER_WALL_SECONDS),
+                capture_output=False,
+            )
             if rendered.returncode != 0:
                 diagnostics = (rendered.stderr or rendered.stdout or "")[-1000:]
                 raise FireMotionRenderError("Blender could not render the scene: " + diagnostics)
@@ -702,10 +718,9 @@ def render_firemotion_to_path(
 
             if final_source.stat().st_size <= 0 or final_source.stat().st_size > MAX_OUTPUT_BYTES:
                 raise FireMotionRenderError("The completed project exceeds the server storage limit")
-            # Atomic publication prevents downloads of partially copied files.
-            staging = destination.with_suffix(destination.suffix + ".partial")
-            shutil.copyfile(final_source, staging)
-            os.replace(staging, destination)
+            # Atomic same-volume rename prevents downloads of partial media and avoids
+            # loading or duplicating a multi-gigabyte file in the gateway process.
+            os.replace(final_source, destination)
             return {
                 "path": str(destination),
                 "size_bytes": destination.stat().st_size,
