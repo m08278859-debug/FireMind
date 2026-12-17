@@ -121,17 +121,27 @@ def heartbeat(client: httpx.Client, worker: dict[str, str], active_job_id: str |
 
 
 def _model_environment() -> dict[str, str]:
-    environment = os.environ.copy()
-    # Do not expose FireMind enrollment or worker credentials to the model process.
-    for secret_name in (
-        "FIREMIND_P2P_ENROLLMENT_TOKEN",
-        "FIREMIND_P2P_ADMIN_TOKEN",
-        "FIREMIND_API_URL",
-        "FIREMIND_P2P_WORKER_TOKEN",
-        "FIREMIND_P2P_WORKER_TOKEN_FILE",
-    ):
-        environment.pop(secret_name, None)
-    environment.setdefault("TEXT_ENCODER_DEVICE", "cpu")
+    # Use an allowlist rather than inheriting the coordinator client's whole
+    # environment. No API/provider credentials are passed into model code.
+    allowed = (
+        "PATH",
+        "HOME",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "LANG",
+        "LC_ALL",
+        "CUDA_VISIBLE_DEVICES",
+        "CUDA_HOME",
+        "LD_LIBRARY_PATH",
+        "NVIDIA_VISIBLE_DEVICES",
+        "NVIDIA_DRIVER_CAPABILITIES",
+        "HF_HOME",
+        "HUGGINGFACE_HUB_CACHE",
+        "TRANSFORMERS_CACHE",
+    )
+    environment = {key: os.environ[key] for key in allowed if os.environ.get(key)}
+    environment["TEXT_ENCODER_DEVICE"] = os.getenv("TEXT_ENCODER_DEVICE", "cpu")
     return environment
 
 
