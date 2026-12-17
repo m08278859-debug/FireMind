@@ -461,8 +461,13 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
     action_index = min(int(time / segment_duration), len(actions) - 1)
     action = actions[action_index]
     segment_time = max(0.0, time - action_index * segment_duration)
-    segment_phase = min(1.0, segment_time / segment_duration)
-    phase = segment_phase * math.tau
+    # Keep natural gesture cadence even when the final project is very long.
+    # Actions occupy ordered story segments, but their motion loops stay seconds long.
+    cycle_seconds = {
+        "wave": 3.2, "walk": 1.4, "dance": 2.4, "present": 3.0,
+        "nod": 2.0, "turn": 4.0, "clap": 1.4,
+    }.get(action, 3.0)
+    phase = (segment_time / cycle_seconds) * math.tau
     bounce = 0.035 * math.sin(phase * 2.0)
     root.location = (0, 0, bounce)
     spine.rotation_euler = (0.025 * math.sin(phase), 0, 0.035 * math.sin(phase))
