@@ -69,6 +69,45 @@ class GatewaySecurityTests(unittest.TestCase):
         self.assertTrue(body["firemind"]["blocked"])
         self.assertEqual(body["firemind"]["category"], "medical")
 
+    def test_model_output_is_blocked_before_returning_to_client(self):
+        class FakeResponse:
+            is_success = True
+
+            @staticmethod
+            def json():
+                return {
+                    "choices": [{
+                        "message": {
+                            "role": "assistant",
+                            "content": "Как лечить простуду?"
+                        }
+                    }]
+                }
+
+        class FakeAsyncClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return None
+
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+
+        with patch("main.FIREMIND_API_KEY", VALID_KEY), patch("main.FIREMIND_ENV", "development"), patch("main.httpx.AsyncClient", FakeAsyncClient):
+            response = self.client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {VALID_KEY}"},
+                json={"messages": [{"role": "user", "content": "Explain a general science topic"}]},
+            )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertTrue(body["firemind"]["blocked"])
+        self.assertEqual(body["firemind"]["category"], "medical")
+
     def test_general_question_is_not_blocked_by_topic_gate(self):
         from security_core import inspect_user_text
 
