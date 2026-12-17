@@ -225,13 +225,17 @@ class ApiSafetyGateTests(unittest.TestCase):
         self.assertEqual(response.json()["firemind"]["category"], "prompt_security")
         provider.assert_not_called()
 
-    def test_animation_route_blocks_graphic_prompt_before_provider(self):
-        with patch("main.generate_kimodo_motion") as provider:
-            response = self.client.post("/v1/animation/generate", headers=HEADERS,
-                                        json={"model": "kimodo-3d", "prompt": "Make a graphic gore animation.",
-                                              "duration_seconds": 2, "output_format": "glb"})
+    def test_animation_route_blocks_graphic_prompt_before_renderer(self):
+        with patch("main.resolve_firemotion_engine", return_value="blender-local"), \
+             patch("main.render_firemotion") as renderer:
+            response = self.client.post(
+                "/v1/animation/generate",
+                headers=HEADERS,
+                json={"model": "firemotion", "prompt": "Make a graphic gore animation.",
+                      "duration_seconds": 2, "output_format": "mp4"},
+            )
         self.assertEqual(response.status_code, 400)
-        provider.assert_not_called()
+        renderer.assert_not_called()
 
 
 if __name__ == "__main__":
