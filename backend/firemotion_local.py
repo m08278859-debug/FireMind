@@ -1434,10 +1434,17 @@ def write_blockbench_motion(path):
                 local_rotation = local_delta.to_3x3()
                 rotation_euler = local_rotation.to_euler("XYZ")
                 rest_head = rig.data.bones[name].head_local
-                pivot = (conversion.to_3x3() @ rest_head) * blockbench_scale
+                parent_name = bone_parents[name]
+                if parent_name is None:
+                    local_rest_head = rest_head
+                else:
+                    local_rest_head = (
+                        rest_head - rig.data.bones[parent_name].head_local
+                    )
+                pivot = (conversion.to_3x3() @ local_rest_head) * blockbench_scale
                 translation = local_delta.to_translation() * blockbench_scale
-                # Convert a matrix translation into a Blockbench group's pivot-relative
-                # position channel so nested groups preserve the exact parent-child delta.
+                # The child pivot is parent-relative, not world-relative. This
+                # preserves nested group transforms in Blockbench's hierarchy.
                 position_offset = translation - pivot + local_rotation @ pivot
                 transforms[name] = {
                     "rotation_degrees": [
