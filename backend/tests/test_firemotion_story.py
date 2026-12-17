@@ -13,12 +13,14 @@ class FireMotionStoryTests(unittest.TestCase):
 Герой бежит к двери и открывает её.
 Реплика: Кажется, я нашёл ответ!"""
         board = build_storyboard(script, 20)
-        self.assertEqual(board["shot_count"], 2)
+        self.assertEqual(board["shot_count"], 4)
         self.assertEqual(board["shots"][0]["environment"], "forest")
-        self.assertEqual(board["shots"][1]["environment"], "lab")
+        self.assertEqual(board["shots"][1]["environment"], "forest")
+        self.assertEqual(board["shots"][2]["environment"], "lab")
         self.assertEqual(board["shots"][0]["action"], "walk")
-        self.assertEqual(board["shots"][1]["action"], "run")
-        self.assertEqual(board["shots"][0]["caption"], "Где же выход?")
+        self.assertEqual(board["shots"][1]["action"], "present")
+        self.assertEqual(board["shots"][2]["action"], "run")
+        self.assertEqual(board["shots"][1]["caption"], "Где же выход?")
         self.assertNotEqual(board["shots"][0]["camera"], board["shots"][1]["camera"])
 
     def test_plain_prose_splits_into_story_beats(self):
@@ -44,6 +46,26 @@ class FireMotionStoryTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(first["shots"][1]["environment"], "space")
         self.assertNotEqual(first["shots"][0]["camera"], first["shots"][1]["camera"])
+
+    def test_dialogue_cast_props_and_camera_moves_are_script_specific(self):
+        script = """СЦЕНА 1 — СТАРЫЙ ЛЕС
+Raven: Кажется, портал снова включился.
+Nova: Тогда нам нужно открыть дверь и проверить сундук.
+СЦЕНА 2 — ЛАБОРАТОРИЯ
+Nova активирует компьютер и изучает карту."""
+        board = build_storyboard(script, 24)
+        self.assertEqual(board["cast"], ["Raven", "Nova"])
+        self.assertIn("portal", board["unique_props"])
+        self.assertIn("door", board["unique_props"])
+        self.assertIn("chest", board["unique_props"])
+        self.assertIn("computer", board["unique_props"])
+        self.assertIn("map", board["unique_props"])
+        self.assertEqual(board["shots"][0]["speaker"], "Raven")
+        self.assertIn("Raven:", board["shots"][0]["caption"])
+        self.assertEqual(board["shots"][1]["speaker"], "Nova")
+        self.assertEqual(board["shots"][1]["speaker_index"], 1)
+        self.assertTrue(all(shot["camera_move"] for shot in board["shots"]))
+        self.assertIn("interaction", {shot["beat"] for shot in board["shots"]})
 
     def test_script_is_plain_text_and_bounded(self):
         with self.assertRaises(ValueError):
