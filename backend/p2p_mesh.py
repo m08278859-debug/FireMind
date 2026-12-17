@@ -174,7 +174,11 @@ def _worker_token_hash(token: str) -> str:
 
 
 def enrollment_token_matches(candidate: str, configured: str) -> bool:
-    if not configured or len(configured) < 32:
+    if (
+        not isinstance(configured, str)
+        or len(configured) < 32
+        or configured.lower().startswith(("replace_", "replace-", "change_me", "changeme", "example"))
+    ):
         return False
     return hmac.compare_digest(candidate.encode("utf-8"), configured.encode("utf-8"))
 
