@@ -31,4 +31,4 @@ def build_firemotion_prompt(user_prompt: str, output_format: str) -> str:
 
     # Keep the screenplay exactly as written. Place technical direction on a
     # separate labelled line so terminal punctuation is never doubled or lost.
-    return f"{prompt}\\n\\nDirector notes: {direction}."
+    return f"{prompt}\n\nDirector notes: {direction}."
