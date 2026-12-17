@@ -161,6 +161,38 @@ class ApiSafetyGateTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         provider.assert_not_called()
 
+    def test_universal_model_receives_server_controlled_safety_policy(self):
+        captured = {}
+
+        class FakeResponse:
+            is_success = True
+            content = b"{}"
+
+            @staticmethod
+            def json():
+                return {"choices": [{"message": {"role": "assistant", "content": "Hello safely."}}]}
+
+        class FakeAsyncClient:
+            def __init__(self, *args, **kwargs):
+                pass
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return None
+            async def post(self, url, json, headers):
+                captured["messages"] = json["messages"]
+                return FakeResponse()
+
+        with patch("main.httpx.AsyncClient", FakeAsyncClient):
+            response = self.client.post(
+                "/v1/chat/completions",
+                headers=HEADERS,
+                json={"messages": [{"role": "user", "content": "Explain a harmless science topic."}]},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(captured["messages"][0]["role"], "system")
+        self.assertIn("подростковой аудитории", captured["messages"][0]["content"])
+
     def test_assistant_role_history_cannot_bypass_prompt_injection_filter(self):
         with patch("main.httpx.AsyncClient") as provider:
             response = self.client.post(
