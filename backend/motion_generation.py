@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from urllib.parse import urlparse
 from typing import Any
 
@@ -64,6 +65,18 @@ def motion_configuration_status() -> dict[str, Any]:
             ),
         },
     }
+
+
+def split_motion_segments(prompt: str) -> list[str]:
+    """Split Kimodo's period-delimited sequential-action prompt into segments."""
+    segments = [
+        item.strip().strip(" ;")
+        for item in re.split(r"(?<=[.!?])\\s+", prompt.strip())
+        if item.strip().strip(" ;")
+    ]
+    if not segments or len(segments) > 10:
+        raise ValueError("Use between 1 and 10 clear action segments")
+    return segments
 
 
 def blocked_motion_prompt_reason(prompt: str) -> str | None:
@@ -124,20 +137,30 @@ async def generate_kimodo_motion(
         "Prefer": "wait=60",
         "Cancel-After": "10m",
     }
-    # Keep one sample and a bounded duration to contain provider usage.
-    request_body = {
-        "version": version,
-        "input": {
-            "prompt": prompt.strip(),
-            "model": "Kimodo-SOMA-RP-v1.1",
-            "duration": duration,
-            "diffusion_steps": 100,
-            "output_format": output_format,
-            "preview": False,
-            "skeleton_mesh": True,
-            "postprocess": True,
-        },
+    # Kimodo treats full stops as sequential motion-segment separators.
+    # Split the requested total runtime evenly so multi-action prompts do not
+    # accidentally multiply the user's selected clip duration.
+    segments = split_motion_segments(prompt)
+    per_segment_duration = duration / len(segments)
+    if per_segment_duration < 0.5:
+        raise ValueError("The selected duration is too short for the number of action segments")
+    request_input = {
+        "prompt": prompt.strip(),
+        "model": "Kimodo-SOMA-RP-v1.1",
+        "duration": round(per_segment_duration, 2),
+        "diffusion_steps": 100,
+        "output_format": output_format,
+        "preview": False,
+        # Export joint animation only; avoid the model's bone-and-joint stand-in
+        # so a real character rig can be retargeted in Blender.
+        "skeleton_mesh": False,
+        "postprocess": True,
     }
+    if len(segments) > 1:
+        request_input["segment_durations"] = [
+            round(per_segment_duration, 2) for _ in segments
+        ]
+    request_body = {"version": version, "input": request_input}
 
     timeout = httpx.Timeout(connect=20.0, read=90.0, write=30.0, pool=20.0)
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
