@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from security_core import inspect_assistant_text, inspect_user_text
@@ -22,13 +22,19 @@ from media_generation import (
     blocked_media_prompt_reason,
     MediaProviderNotConfigured,
 )
-from motion_generation import (
-    motion_configuration_status,
-    blocked_motion_prompt_reason,
-    generate_kimodo_motion,
-    generate_uthana_motion,
-    MotionProviderNotConfigured,
-    MotionProviderError,
+from motion_generation import blocked_motion_prompt_reason
+from p2p_mesh import (
+    authenticate_worker,
+    claim_job,
+    complete_job,
+    enqueue_job,
+    enrollment_token_matches,
+    fail_job,
+    get_job,
+    heartbeat_worker,
+    online_workers,
+    queued_jobs,
+    register_worker,
 )
 
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
@@ -36,6 +42,8 @@ FIREMIND_API_KEY = os.getenv("FIREMIND_API_KEY", "").strip()
 FIREMIND_ENV = os.getenv("FIREMIND_ENV", "production").strip().lower()
 FIREMIND_ID_PEPPER = os.getenv("FIREMIND_ID_PEPPER", "").strip()
 FIREMIND_USAGE_DB = os.getenv("FIREMIND_USAGE_DB", "/data/usage.sqlite3").strip()
+FIREMIND_P2P_ENABLED = os.getenv("FIREMIND_P2P_ENABLED", "0").strip() == "1"
+FIREMIND_P2P_ENROLLMENT_TOKEN = os.getenv("FIREMIND_P2P_ENROLLMENT_TOKEN", "").strip()
 # Deliberate release gate: this remains false until the complete security core,
 # privacy review, and deployment audit are actually implemented and verified.
 PUBLIC_INFERENCE_APPROVED = False
@@ -473,6 +481,172 @@ async def generate_video_endpoint(
 
 
 
+
+def _p2p_release_enabled() -> bool:
+    # Production remains fail-closed until an adult operator completes deployment,
+    # privacy, provider, and peer-node review.
+    gate_open = FIREMIND_ENV != "production" or PUBLIC_INFERENCE_APPROVED
+    return bool(FIREMIND_P2P_ENABLED and gate_open)
+
+
+def _require_peer(worker_id: str | None, authorization: str | None) -> str:
+    if not worker_id or len(worker_id) > 80:
+        raise HTTPException(status_code=400, detail="A valid worker ID is required")
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Worker token is required")
+    token = authorization[7:].strip()
+    if not authenticate_worker(worker_id, token):
+        raise HTTPException(status_code=401, detail="Worker token is invalid or revoked")
+    return worker_id
+
+
+@app.get("/v1/p2p/status")
+async def p2p_status(
+    authorization: str | None = Header(default=None),
+    install_id: str | None = Header(default=None, alias="X-FireMind-Install-ID"),
+) -> dict[str, Any]:
+    require_auth(authorization)
+    identity = require_install_identity(install_id)
+    enforce_request_rate(identity, limit=20)
+    peers = online_workers()
+    return {
+        "object": "firemind.p2p_status",
+        "enabled": _p2p_release_enabled(),
+        "transport": "brokered_peer_compute_v1",
+        "direct_peer_transport": False,
+        "online_workers": peers["count"],
+        "capabilities": peers["capabilities"],
+        "queued_jobs": queued_jobs(),
+        "notice": (
+            "Volunteer peers perform inference locally. The gateway currently acts "
+            "as rendezvous and relays task inputs and result files; direct WebRTC/libp2p "
+            "data channels and DHT discovery are not implemented."
+        ),
+    }
+
+
+@app.post("/v1/p2p/workers/register")
+async def p2p_register_worker(
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    if not FIREMIND_P2P_ENABLED:
+        raise HTTPException(status_code=503, detail="P2P workers are disabled by the server operator")
+    if not FIREMIND_P2P_ENROLLMENT_TOKEN or len(FIREMIND_P2P_ENROLLMENT_TOKEN) < 32:
+        raise HTTPException(status_code=503, detail="P2P worker enrollment is not configured")
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="One-time enrollment token is required")
+    candidate = authorization[7:].strip()
+    if not enrollment_token_matches(candidate, FIREMIND_P2P_ENROLLMENT_TOKEN):
+        raise HTTPException(status_code=401, detail="Enrollment token is invalid")
+
+    raw_body = await request.body()
+    if len(raw_body) > 4_000:
+        raise HTTPException(status_code=413, detail="Worker registration is too large")
+    try:
+        payload: Any = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON body") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Expected a JSON object")
+    try:
+        return register_worker(payload.get("worker_name"), payload.get("capabilities"))
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)[:160]) from exc
+
+
+@app.post("/v1/p2p/workers/{worker_id}/heartbeat")
+async def p2p_worker_heartbeat(
+    worker_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_peer(worker_id, authorization)
+    raw_body = await request.body()
+    if len(raw_body) > 2_000:
+        raise HTTPException(status_code=413, detail="Heartbeat payload is too large")
+    active_job_id = None
+    if raw_body:
+        try:
+            payload = await request.json()
+            if isinstance(payload, dict):
+                active_job_id = payload.get("active_job_id")
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Invalid heartbeat JSON") from exc
+    if active_job_id is not None and (not isinstance(active_job_id, str) or len(active_job_id) > 80):
+        raise HTTPException(status_code=400, detail="Invalid active job ID")
+    if not heartbeat_worker(worker_id, active_job_id):
+        raise HTTPException(status_code=404, detail="Worker registration no longer exists")
+    return {"ok": True, "lease_seconds": 120}
+
+
+@app.get("/v1/p2p/workers/{worker_id}/next")
+async def p2p_worker_next(
+    worker_id: str,
+    authorization: str | None = Header(default=None),
+) -> Response:
+    _require_peer(worker_id, authorization)
+    heartbeat_worker(worker_id)
+    job = claim_job(worker_id)
+    if job is None:
+        return Response(status_code=204)
+    return JSONResponse(status_code=200, content=job)
+
+
+@app.post("/v1/p2p/workers/{worker_id}/jobs/{job_id}/complete")
+async def p2p_worker_complete(
+    worker_id: str,
+    job_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_peer(worker_id, authorization)
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json":
+        raise HTTPException(status_code=415, detail="Content-Type must be application/json")
+    raw_body = await request.body()
+    if len(raw_body) > 34 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="P2P result upload is too large")
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid result JSON") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("result_base64"), str):
+        raise HTTPException(status_code=400, detail="result_base64 is required")
+    try:
+        result = complete_job(worker_id, job_id, payload["result_base64"])
+        heartbeat_worker(worker_id)
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)[:180]) from exc
+
+
+@app.post("/v1/p2p/workers/{worker_id}/jobs/{job_id}/fail")
+async def p2p_worker_fail(
+    worker_id: str,
+    job_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_peer(worker_id, authorization)
+    raw_body = await request.body()
+    if len(raw_body) > 2_000:
+        raise HTTPException(status_code=413, detail="Worker error report is too large")
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid failure JSON") from exc
+    message = payload.get("error", "Worker could not process the task") if isinstance(payload, dict) else ""
+    if not isinstance(message, str):
+        message = "Worker could not process the task"
+    try:
+        fail_job(worker_id, job_id, message)
+        heartbeat_worker(worker_id)
+        return {"job_id": job_id, "status": "failed"}
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)[:160]) from exc
+
+
 @app.get("/v1/animation/models")
 async def animation_models(
     authorization: str | None = Header(default=None),
@@ -481,51 +655,40 @@ async def animation_models(
     require_auth(authorization)
     identity = require_install_identity(install_id)
     enforce_request_rate(identity, limit=20)
-
-    gate_open = FIREMIND_ENV != "production" or PUBLIC_INFERENCE_APPROVED
-    motion_status = motion_configuration_status()
-    media_status = media_configuration_status()
+    peers = online_workers()
+    capability = "kimodo-soma-rp-v1.2-bvh"
+    ready = _p2p_release_enabled() and capability in peers["capabilities"]
     return {
         "object": "firemind.animation_models",
         "data": [
             {
                 "id": "kimodo-3d",
-                "display_name": "Kimodo — генерация 3D-движений",
-                "provider": "Replicate",
-                "configured": motion_status["kimodo"]["configured"],
-                "enabled": bool(motion_status["kimodo"]["configured"] and gate_open),
-                "outputs": ["glb", "bvh"],
-                "targets": ["Blender", "Blockbench"],
-                "description": motion_status["kimodo"]["note"],
-            },
-            {
-                "id": "uthana-3d",
-                "display_name": "Uthana Diffusion — 3D Motion (платная модель)",
-                "provider": "Replicate",
-                "configured": motion_status["uthana"]["configured"],
-                "enabled": bool(motion_status["uthana"]["configured"] and gate_open),
-                "paid": True,
-                "outputs": ["glb", "fbx"],
+                "display_name": "Kimodo v1.2 • P2P 3D Motion",
+                "provider": "FireMind P2P worker network",
+                "configured": capability in peers["capabilities"] and FIREMIND_P2P_ENABLED,
+                "enabled": ready,
+                "outputs": ["bvh"],
                 "targets": ["Blender"],
-                "description": motion_status["uthana"]["note"],
-            },
-            {
-                "id": "wan-video",
-                "display_name": "Wan 2.2 — генерация видео",
-                "provider": "Hugging Face Inference Providers",
-                "configured": media_status["video"]["configured"],
-                "enabled": bool(media_status["video"]["configured"] and gate_open),
-                "outputs": ["mp4"],
-                "targets": ["video"],
-                "description": "Готовый видеоклип MP4; это не редактируемая 3D-сцена.",
-            },
+                "description": (
+                    "Official NVIDIA Kimodo-SOMA-RP-v1.2 runs on a volunteer GPU peer. "
+                    "The peer returns a BVH skeleton animation; retargeting is a separate step."
+                ),
+            }
         ],
+        "p2p": {
+            "enabled": _p2p_release_enabled(),
+            "online_workers": peers["count"],
+            "available_capabilities": peers["capabilities"],
+            "queued_jobs": queued_jobs(),
+            "transport": "brokered_peer_compute_v1",
+            "direct_peer_transport": False,
+        },
         "tools": {
-            "blockbench": "bundled_editor",
-            "blender": "imports_glb_bvh_and_fbx",
+            "blender": "imports_bvh; retargeting requires a compatible armature",
+            "blockbench": "editor_available; BVH animation import is not built in",
             "source_filmmaker": "not_yet_supported",
         },
-        "release_gate_open": gate_open,
+        "release_gate_open": FIREMIND_ENV != "production" or PUBLIC_INFERENCE_APPROVED,
     }
 
 
@@ -539,10 +702,10 @@ async def animation_generate(
     identity = require_install_identity(install_id)
     enforce_request_rate(identity, limit=3)
 
-    if FIREMIND_ENV == "production" and not PUBLIC_INFERENCE_APPROVED:
+    if not _p2p_release_enabled():
         raise HTTPException(
             status_code=503,
-            detail="Cloud generation is disabled until the project privacy and security review is complete",
+            detail="P2P animation is disabled by the server operator or production release gate",
         )
 
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
@@ -560,10 +723,12 @@ async def animation_generate(
 
     model_id = payload.get("model")
     prompt = payload.get("prompt")
-    output_format = payload.get("output_format", "glb")
+    output_format = payload.get("output_format", "bvh")
     duration = payload.get("duration_seconds", 4.0)
-    if model_id not in {"kimodo-3d", "uthana-3d", "wan-video"}:
-        raise HTTPException(status_code=400, detail="Unknown FireMotion model")
+    if model_id != "kimodo-3d":
+        raise HTTPException(status_code=400, detail="This P2P build currently supports Kimodo 3D motion only")
+    if output_format != "bvh":
+        raise HTTPException(status_code=400, detail="The P2P Kimodo worker exports BVH only")
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 1_600:
         raise HTTPException(status_code=400, detail="Prompt must contain 1 to 1600 characters")
     try:
@@ -577,106 +742,76 @@ async def animation_generate(
     policy = inspect_user_text(prompt)
     if policy.blocked:
         raise HTTPException(status_code=400, detail=policy.reply)
-    media_policy_reason = blocked_media_prompt_reason(prompt)
     motion_policy_reason = blocked_motion_prompt_reason(prompt)
-    if media_policy_reason or motion_policy_reason:
-        raise HTTPException(status_code=400, detail=media_policy_reason or motion_policy_reason)
-
-    if model_id == "kimodo-3d":
-        if output_format not in {"glb", "bvh"}:
-            raise HTTPException(status_code=400, detail="Kimodo output must be GLB or BVH")
-        if not motion_configuration_status()["kimodo"]["configured"]:
-            raise HTTPException(status_code=503, detail="The FireMotion Kimodo provider is not configured on the server")
-        feature = "animation_generation"
-    elif model_id == "uthana-3d":
-        if output_format not in {"glb", "fbx"}:
-            raise HTTPException(status_code=400, detail="Uthana output must be GLB or FBX")
-        if not motion_configuration_status()["uthana"]["configured"]:
-            raise HTTPException(status_code=503, detail="The optional paid Uthana model is not enabled by the server operator")
-        feature = "animation_generation"
-    else:
-        if output_format != "mp4":
-            raise HTTPException(status_code=400, detail="Wan video output must be MP4")
-        if not media_configuration_status()["video"]["configured"]:
-            raise HTTPException(status_code=503, detail="The video provider is not configured on the server")
-        feature = "video_generation"
+    if motion_policy_reason:
+        raise HTTPException(status_code=400, detail=motion_policy_reason)
 
     try:
-        reservation_id = reserve_feature(identity, feature, FIREMIND_USAGE_DB)
+        reservation_id = reserve_feature(identity, "animation_generation", FIREMIND_USAGE_DB)
     except QuotaExceeded as exc:
         raise HTTPException(
             status_code=429,
-            detail=f"The {feature} quota ({exc.limit}) has been exhausted for this installation",
+            detail=f"The animation generation quota ({exc.limit}) has been exhausted for this installation",
         ) from exc
 
-    consumed = False
     try:
-        if model_id == "kimodo-3d":
-            result = await generate_kimodo_motion(
-                prompt,
-                duration_seconds=duration,
-                output_format=output_format,
-            )
-            media_bytes = result["bytes"]
-            mime_type = result["mime_type"]
-            file_name = result["file_name"]
-            output_type = "3d_animation"
-        elif model_id == "uthana-3d":
-            result = await generate_uthana_motion(
-                prompt,
-                duration_seconds=duration,
-                output_format=output_format,
-            )
-            media_bytes = result["bytes"]
-            mime_type = result["mime_type"]
-            file_name = result["file_name"]
-            output_type = "3d_animation"
-        else:
-            media_bytes = await run_in_threadpool(run_video_generation, prompt)
-            mime_type = "video/mp4"
-            file_name = "FireMotion-video.mp4"
-            output_type = "video"
-
-        if not isinstance(media_bytes, bytes) or not media_bytes:
-            raise RuntimeError("The provider returned an empty result")
-        max_bytes = 30 * 1024 * 1024
-        if len(media_bytes) > max_bytes:
-            raise HTTPException(status_code=502, detail="The generated file exceeds the FireMind response limit")
-
-        settle_reservation(identity, reservation_id, success=True, db_path=FIREMIND_USAGE_DB)
-        consumed = True
-        snapshot = get_usage_snapshot(identity, FIREMIND_USAGE_DB)
-        return JSONResponse(
-            status_code=200,
-            content={
-                "object": "firemind.generated_animation",
-                "type": output_type,
-                "model": model_id,
-                "format": output_format,
-                "mime_type": mime_type,
-                "file_name": file_name,
-                "content_base64": base64.b64encode(media_bytes).decode("ascii"),
-                "quota": {
-                    "limit": snapshot["features"][feature]["limit"],
-                    "used": snapshot["features"][feature]["used"],
-                    "remaining": snapshot["features"][feature]["remaining"],
-                },
-                "storage": "not_persisted_by_gateway",
-            },
+        job_id = enqueue_job(
+            requester_hash=identity,
+            reservation_id=reservation_id,
+            model_id=model_id,
+            capability="kimodo-soma-rp-v1.2-bvh",
+            output_format=output_format,
+            payload={"prompt": prompt, "duration_seconds": duration},
         )
-    except HTTPException:
-        if not consumed:
-            settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
-        raise
-    except (MotionProviderNotConfigured, MediaProviderNotConfigured) as exc:
-        if not consumed:
-            settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
-        raise HTTPException(status_code=503, detail="The selected FireMotion provider is not configured") from exc
-    except (MotionProviderError, ValueError) as exc:
-        if not consumed:
-            settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
-        raise HTTPException(status_code=502, detail=str(exc)[:180]) from exc
-    except Exception as exc:
-        if not consumed:
-            settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
-        raise HTTPException(status_code=502, detail="The FireMotion provider could not complete generation") from exc
+    except LookupError as exc:
+        settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
+        raise HTTPException(status_code=503, detail="No compatible P2P worker is online. Start a trusted Kimodo worker first.") from exc
+    except RuntimeError as exc:
+        settle_reservation(identity, reservation_id, success=False, db_path=FIREMIND_USAGE_DB)
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+
+    return JSONResponse(
+        status_code=202,
+        content={
+            "object": "firemind.p2p_job",
+            "job_id": job_id,
+            "status": "queued",
+            "model": model_id,
+            "format": output_format,
+            "network": "brokered_peer_compute_v1",
+            "notice": "A volunteer P2P worker runs the model on its own machine; the phone does not download the model weights.",
+        },
+    )
+
+
+@app.get("/v1/animation/jobs/{job_id}")
+async def animation_job_status(
+    job_id: str,
+    authorization: str | None = Header(default=None),
+    install_id: str | None = Header(default=None, alias="X-FireMind-Install-ID"),
+) -> JSONResponse:
+    require_auth(authorization)
+    identity = require_install_identity(install_id)
+    enforce_request_rate(identity, limit=40)
+    job = get_job(job_id, identity)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Animation job not found")
+    if job["status"] == "completed":
+        settle_reservation(identity, job["reservation_id"], success=True, db_path=FIREMIND_USAGE_DB)
+    elif job["status"] in {"failed", "cancelled"}:
+        settle_reservation(identity, job["reservation_id"], success=False, db_path=FIREMIND_USAGE_DB)
+
+    return JSONResponse(
+        status_code=200,
+        content={
+            "object": "firemind.p2p_job",
+            "job_id": job_id,
+            "status": job["status"],
+            "model": job["model"],
+            "format": job["format"],
+            "content_base64": job["content_base64"],
+            "sha256": job["sha256"],
+            "bytes": job["bytes"],
+            "error": job["error"],
+        },
+    )
