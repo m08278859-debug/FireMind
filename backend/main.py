@@ -30,7 +30,7 @@ from firemotion_router import (
     resolve_firemotion_engine,
     FireMotionRouteUnavailable,
 )
-from firemotion_local import renderer_status
+from firemotion_local import renderer_status, MAX_PROMPT_CHARS
 from firemotion_jobs import (
     MAX_VIDEO_SECONDS,
     MAX_JOB_SECONDS,
@@ -575,7 +575,7 @@ async def animation_generate(
     if content_type != "application/json":
         raise HTTPException(status_code=415, detail="Content-Type must be application/json")
     raw_body = await request.body()
-    if len(raw_body) > 8_000:
+    if len(raw_body) > 40_000:
         raise HTTPException(status_code=413, detail="Animation request is too large")
     try:
         payload: Any = await request.json()
@@ -595,8 +595,8 @@ async def animation_generate(
     output_format = output_format.strip().lower()
     if output_format not in {"mp4", "project-zip"}:
         raise HTTPException(status_code=400, detail="Choose MP4 or an editable Blender project ZIP")
-    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 1_600:
-        raise HTTPException(status_code=400, detail="Prompt must contain 1 to 1600 characters")
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > MAX_PROMPT_CHARS:
+        raise HTTPException(status_code=400, detail=f"Scenario must contain 1 to {MAX_PROMPT_CHARS} characters")
     try:
         duration = float(duration)
         resolve_firemotion_engine(output_format, duration_seconds=duration)
