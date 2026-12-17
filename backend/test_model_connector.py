@@ -22,6 +22,13 @@ class ModelRegistryTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             get_model("not-registered")
 
+    def test_missing_registry_rejects_remote_fallback_url(self):
+        with patch.dict(os.environ, {"LLAMA_SERVER_URL": "https://remote.example/v1"}):
+            with tempfile.TemporaryDirectory() as directory:
+                missing = Path(directory) / "missing-models.json"
+                with self.assertRaises(ValueError):
+                    ModelRegistry.load(missing)
+
     def test_remote_http_endpoint_is_rejected(self):
         raw = {
             "default_model": "remote",
