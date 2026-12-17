@@ -299,9 +299,26 @@ def start_worker(usage_db: str) -> None:
         _worker_thread.start()
 
 
+def _expire_overdue_queued_jobs(now: float | None = None) -> int:
+    """Fail queued jobs once their fixed 30-hour deadline has elapsed."""
+    current = time.time() if now is None else float(now)
+    message = "Истекли 30 часов с момента постановки задания в очередь."
+    with _db() as connection:
+        cursor = connection.execute(
+            """
+            UPDATE firemotion_jobs
+            SET status='failed', prompt='', error_message=?, updated_at=?, completed_at=?
+            WHERE status='queued' AND deadline_at <= ?
+            """,
+            (message, current, current, current),
+        )
+        return int(cursor.rowcount)
+
+
 def get_job(job_id: str, install_hash: str) -> dict[str, Any] | None:
     if not job_id or len(job_id) != 32 or any(ch not in "0123456789abcdef" for ch in job_id):
         return None
+    _expire_overdue_queued_jobs()
     with _db() as connection:
         row = connection.execute(
             "SELECT * FROM firemotion_jobs WHERE job_id=? AND install_hash=?",
