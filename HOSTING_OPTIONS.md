@@ -2,42 +2,46 @@
 
 Checked on 2026-12-17 against provider documentation.
 
-## Conclusion
+## Selected deployment target
 
-There is no verified provider offering unlimited, permanent, production-grade compute for a public LLM API at zero cost. Free tiers have fixed compute quotas, daily inference quotas, usage policies, capacity constraints, or reclamation.
-
-## Closest fit for the current Fire 1 GGUF
-
-**Oracle Cloud Always Free Ampere A1** is the closest option for self-hosting this repository's GGUF model:
+**Oracle Cloud Always Free Ampere A1** is the closest fit for running the project's own GGUF model without putting the weights in the Android APK:
 - up to 2 OCPUs and 12 GB RAM in the Always Free allocation;
-- the allowance is time-unlimited while the account and service remain eligible;
-- ARM64 is supported by the upstream llama.cpp server Docker image.
+- ARM64 is supported by the upstream llama.cpp server Docker image;
+- enough resources to attempt the Qwen2.5-Coder-0.5B Q4_K_M model with a modest context, subject to runtime overhead and provider capacity.
 
-This is not unlimited compute or a service guarantee:
-- the instance has fixed CPU/RAM/storage allocations;
-- Oracle documents possible temporary capacity shortages;
-- idle Always Free instances can be reclaimed;
-- account signup requires identity/contact and credit/debit-card verification. A responsible account holder must review and accept the provider's current terms and billing setup. Never put card details, passwords, or cloud credentials in this repository or in chat.
+This is not an unlimited compute guarantee:
+- CPU, memory, and storage have fixed ceilings;
+- Oracle documents temporary host-capacity shortages;
+- idle A1 instances can be reclaimed when CPU, network, and memory utilization remain below Oracle's stated thresholds over a 7-day period;
+- signup requires accurate account information and a payment card for identity verification;
+- Always Free has no service-level agreement.
+- A responsible adult account holder must review the service agreement and billing terms. Do not falsify age or billing details, share payment-card details in chat, or create multiple accounts.
 
-## Alternatives checked
+## Why the other options were not selected
 
-- **Hugging Face Spaces:** public documentation says dynamic Gradio/Docker Spaces require a paid plan for personal accounts; static Spaces are free but cannot run the model server. ZeroGPU is a separate limited demo allocation, not unlimited dedicated compute.
-- **Google Colab:** free sessions are non-guaranteed and limited; Google's policy specifically prohibits using free managed runtimes primarily as a web UI or content-generation service.
-- **Cloudflare Workers AI:** free allocation is 10,000 Neurons per day; usage beyond that requires a paid plan. It serves Cloudflare's model catalogue, not this custom GGUF file as a self-hosted model.
+- **Hugging Face Spaces:** useful for demos, but free static hosting cannot run the model server, and dynamic services have plan/runtime restrictions.
+- **Google Colab:** free sessions are non-guaranteed and limited to at most 12 hours; managed runtimes prohibit using them as general-purpose file hosting or web services unrelated to interactive compute.
+- **Cloudflare Workers AI:** free allocation is 10,000 Neurons per day; it runs Cloudflare's catalogue rather than this repository's custom GGUF.
+- **Render free web services:** only 512 MB RAM, sleep after 15 minutes without traffic, and are explicitly intended for testing/hobby previews rather than production. The current model file alone is roughly 0.5 GB, before runtime memory.
 
-## Current deployment state
+## Deployment preparation
 
 - Android debug APK builds successfully through GitHub Actions.
 - FastAPI gateway and llama.cpp Docker configuration are committed.
-- **No cloud VM has been provisioned and no public inference endpoint exists.**
-- The Android app must not be presented as a working AI service until the endpoint is provisioned and tested over HTTPS.
-- Do not use free notebook sessions, proxies, multiple accounts, or other workarounds to evade provider limits.
+- Oracle cloud-init/bootstrap scripts are in `infra/oracle/`.
+- Nginx is configured to proxy HTTPS to a localhost-only gateway.
+- Let's Encrypt supports short-lived IP-address certificates; Certbot 5.4+ can request them, and the bootstrap schedules automatic renewal.
+- **No Oracle VM has been provisioned and no public inference endpoint exists.** Account creation, identity verification, and provisioning must be completed by the adult owner of the cloud account.
 
 ## Official documentation
 
 - Oracle Always Free resources: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
-- Oracle Free Tier and identity verification: https://www.oracle.com/cloud/free/
+- Oracle Free Tier and identity verification: https://www.oracle.com/cloud/free/faq/
+- Oracle terms: https://www.oracle.com/europe/legal/terms/
 - Hugging Face Spaces: https://huggingface.co/docs/hub/en/spaces-overview
 - Google Colab FAQ and restrictions: https://research.google.com/colaboratory/faq.html
 - Cloudflare Workers AI pricing: https://developers.cloudflare.com/workers-ai/platform/pricing/
-- llama.cpp Docker platforms and server image: https://github.com/ggml-org/llama.cpp/blob/master/docs/docker.md
+- Render free service limitations: https://render.com/docs/free
+- llama.cpp multi-architecture Docker images: https://github.com/ggml-org/llama.cpp/blob/master/docs/docker.md
+- Let's Encrypt IP certificates: https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability
+- Certbot IP address support: https://letsencrypt.org/2026/03/11/shorter-certs-certbot
