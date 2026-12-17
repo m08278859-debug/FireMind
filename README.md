@@ -114,7 +114,8 @@ The current Animation Studio routes motion generation to the FireMind P2P comput
 ### P2P setup and API
 
 - Server switch: `FIREMIND_P2P_ENABLED=0` by default.
-- Server-only enrollment secret: `FIREMIND_P2P_ENROLLMENT_TOKEN`.
+- Server-only worker enrollment secret: `FIREMIND_P2P_ENROLLMENT_TOKEN`.
+- Separate server-only admin secret: `FIREMIND_P2P_ADMIN_TOKEN`.
 - Server-only worker token pepper: `FIREMIND_P2P_TOKEN_PEPPER`.
 - Worker setup guide: `worker/README.md`.
 - `GET /v1/animation/models` lists the Kimodo P2P capability and whether a compatible worker is online.
