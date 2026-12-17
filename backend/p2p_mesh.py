@@ -73,6 +73,7 @@ def _connect() -> sqlite3.Connection:
             result_b64 TEXT,
             result_sha256 TEXT,
             result_bytes INTEGER,
+            quota_settled INTEGER NOT NULL DEFAULT 0,
             error TEXT,
             attempts INTEGER NOT NULL DEFAULT 0,
             created_at REAL NOT NULL,
@@ -97,6 +98,7 @@ def _connect() -> sqlite3.Connection:
             "last_worker_id": "TEXT",
             "result_sha256": "TEXT",
             "result_bytes": "INTEGER",
+            "quota_settled": "INTEGER NOT NULL DEFAULT 0",
             "attempts": "INTEGER NOT NULL DEFAULT 0",
         },
     }
@@ -532,6 +534,31 @@ def admin_workers() -> list[dict[str, Any]]:
         }
         for row in rows
     ]
+
+
+def terminal_jobs_pending_quota_settlement(limit: int = 200) -> list[dict[str, Any]]:
+    bounded = max(1, min(500, int(limit)))
+    with _connect() as conn:
+        rows = conn.execute(
+            """SELECT job_id,requester_hash,reservation_id,status
+               FROM p2p_jobs
+               WHERE status IN ('completed','failed','cancelled')
+                 AND quota_settled=0 AND reservation_id!=''
+               ORDER BY updated_at LIMIT ?""",
+            (bounded,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def mark_quota_settled(job_id: str) -> bool:
+    with _connect() as conn:
+        cur = conn.execute(
+            """UPDATE p2p_jobs SET quota_settled=1,updated_at=?
+               WHERE job_id=? AND status IN ('completed','failed','cancelled')
+                 AND quota_settled=0""",
+            (time.time(), job_id),
+        )
+        return cur.rowcount == 1
 
 
 def queued_jobs() -> int:
