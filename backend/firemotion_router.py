@@ -25,7 +25,7 @@ def firemotion_catalog_status() -> dict[str, Any]:
         "paid_auto_routing": False,
         "provider_tokens_required": False,
         "external_inference": False,
-        "description": status["note"],
+        "description": status.get("note", "Self-hosted Blender renderer"),
     }
 
 
