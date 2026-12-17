@@ -36,12 +36,6 @@ from firemotion_local import (
     FireMotionRenderUnavailable,
     FireMotionRenderError,
 )
-from firemotion_local import (
-    render_firemotion,
-    renderer_status,
-    FireMotionRenderUnavailable,
-    FireMotionRenderError,
-)
 
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
 FIREMIND_API_KEY = os.getenv("FIREMIND_API_KEY", "").strip()
