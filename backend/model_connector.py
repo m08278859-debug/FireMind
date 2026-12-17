@@ -97,12 +97,10 @@ class ModelRegistry:
                 raise ValueError("Model base_url must be an absolute HTTP(S) URL")
             if parsed.username or parsed.password or parsed.query or parsed.fragment:
                 raise ValueError("Model base_url cannot contain credentials, query, or fragment")
-            # Fire 1 is computed only by the self-hosted llama.cpp container.
-            # Remote HTTPS endpoints are deliberately rejected to avoid metered
-            # hosted inference, remote prompt disclosure and accidental billing.
-            local_hosts = {"localhost", "127.0.0.1", "::1", "llama", "host.docker.internal"}
-            if parsed.hostname not in local_hosts and not parsed.hostname.endswith(".internal"):
-                raise ValueError("Only a local/private Fire 1 worker is allowed")
+            # Fire 1 runs only in the same FireMind Docker Compose stack.
+            # No remote or secondary-device compute workers are accepted.
+            if parsed.scheme != "http" or parsed.hostname not in {"localhost", "127.0.0.1", "::1", "llama"}:
+                raise ValueError("Fire 1 must use the local llama.cpp container; remote workers are disabled")
 
             routes.append(ModelRoute(
                 model_id=model_id,
