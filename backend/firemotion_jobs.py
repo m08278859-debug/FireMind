@@ -147,7 +147,7 @@ def _cleanup_expired_results() -> None:
             except OSError:
                 continue
             connection.execute(
-                "UPDATE firemotion_jobs SET status='expired', file_path=NULL, "
+                "UPDATE firemotion_jobs SET status='expired', prompt='', file_path=NULL, "
                 "updated_at=? WHERE job_id=?",
                 (time.time(), row["job_id"]),
             )
@@ -223,7 +223,7 @@ def _run_worker(usage_db: str) -> None:
                 connection.execute(
                     """
                     UPDATE firemotion_jobs
-                    SET status='completed', file_path=?, file_name=?, mime_type=?,
+                    SET status='completed', prompt='', file_path=?, file_name=?, mime_type=?,
                         file_size=?, updated_at=?, completed_at=?, error_message=NULL
                     WHERE job_id=? AND status='running'
                     """,
@@ -240,7 +240,7 @@ def _run_worker(usage_db: str) -> None:
                 pass
             with _db() as connection:
                 connection.execute(
-                    "UPDATE firemotion_jobs SET status='failed', error_message=?, "
+                    "UPDATE firemotion_jobs SET status='failed', prompt='', error_message=?, "
                     "updated_at=?, completed_at=? WHERE job_id=?",
                     ("Не удалось завершить рендер. Проверь сервер и повтори попытку.",
                      time.time(), time.time(), job_id),
