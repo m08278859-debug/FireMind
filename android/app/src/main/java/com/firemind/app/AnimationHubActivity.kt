@@ -23,14 +23,19 @@ import androidx.compose.ui.unit.sp
 class AnimationHubActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val endpoint = intent.getStringExtra(FireMotionCloudActivity.EXTRA_ENDPOINT).orEmpty()
+        val apiKey = intent.getStringExtra(FireMotionCloudActivity.EXTRA_API_KEY).orEmpty()
+        val installId = intent.getStringExtra(FireMotionCloudActivity.EXTRA_INSTALL_ID).orEmpty()
         setContent {
             MaterialTheme {
                 AnimationHubScreen(
-                    onOpenImageGenerator = {
-                        startActivity(Intent(this, LocalImageGenerationActivity::class.java))
-                    },
-                    onOpenMotionGenerator = {
-                        startActivity(Intent(this, MotionGenerationActivity::class.java))
+                    onOpenFireMotion = {
+                        startActivity(
+                            Intent(this, FireMotionCloudActivity::class.java)
+                                .putExtra(FireMotionCloudActivity.EXTRA_ENDPOINT, endpoint)
+                                .putExtra(FireMotionCloudActivity.EXTRA_API_KEY, apiKey)
+                                .putExtra(FireMotionCloudActivity.EXTRA_INSTALL_ID, installId)
+                        )
                     },
                     onOpenBlockbench = {
                         startActivity(Intent(this, AnimationActivity::class.java))
@@ -43,8 +48,7 @@ class AnimationHubActivity : ComponentActivity() {
 
 @Composable
 private fun AnimationHubScreen(
-    onOpenImageGenerator: () -> Unit,
-    onOpenMotionGenerator: () -> Unit,
+    onOpenFireMotion: () -> Unit,
     onOpenBlockbench: () -> Unit
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF090D16)) {
@@ -52,22 +56,20 @@ private fun AnimationHubScreen(
             modifier = Modifier.fillMaxSize().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("FIREMIND ANIMATION", color = Color.White, fontSize = 22.sp)
+            Text("FIREMIND • CREATIVE STUDIO", color = Color(0xFF48D9CB), fontSize = 11.sp)
+            Text("Animation Studio", color = Color.White, fontSize = 25.sp)
             Text(
-                "Локальная студия. После установки моделей генерация изображений работает без интернета.",
+                "FireMotion — отдельный каталог генеративных моделей. Обработка выполняется на облачных серверах; веса моделей не скачиваются на телефон.",
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
-            Button(onClick = onOpenImageGenerator, modifier = Modifier.fillMaxWidth()) {
-                Text("AI — создать персонажа, фон или текстуру")
-            }
-            Button(onClick = onOpenMotionGenerator, modifier = Modifier.fillMaxWidth()) {
-                Text("FireMotion — отдельная модель генерации движений")
+            Button(onClick = onOpenFireMotion, modifier = Modifier.fillMaxWidth()) {
+                Text("Открыть FireMotion — AI-анимация")
             }
             OutlinedButton(onClick = onOpenBlockbench, modifier = Modifier.fillMaxWidth()) {
                 Text("Открыть Blockbench — 3D-редактор")
             }
             Text(
-                "DreamShaper создаёт изображения и текстурные заготовки. FireMotion создаёт движения человеческого скелета по тексту. Blockbench позволяет редактировать 3D-модель и импортировать движения.",
+                "В FireMotion доступны отдельные движки для скелетного 3D-движения и видеоклипов, если сервер подключил провайдеры. Blender может импортировать GLB/BVH. Прямая интеграция с Source Filmmaker пока не готова.",
                 color = Color(0xFFADB8CA), fontSize = 12.sp
             )
         }
