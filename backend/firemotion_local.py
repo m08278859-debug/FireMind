@@ -34,6 +34,13 @@ _RENDER_LOCK = threading.Lock()
 
 # Only fixed built-in scenes/actions can reach Blender.
 _ACTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("open", re.compile(r"\b(open|opens|opening|unlock|unlocks)\b|открывает|открыл|открыть|распах", re.I)),
+    ("collect", re.compile(r"\b(pick up|collect|collects|take|takes)\b|поднимает|подобрал|берёт|взял|забирает", re.I)),
+    ("activate", re.compile(r"\b(activate|activates|press|presses|pull|pulls|switch on)\b|активирует|нажимает|нажал|включает|дёргает рычаг", re.I)),
+    ("inspect", re.compile(r"\b(inspect|inspects|examines|study|studies)\b|изучает|рассматривает|осматривает|проверяет", re.I)),
+    ("climb", re.compile(r"\b(climb|climbs|climbing)\b|лезет|взбирается|карабкается", re.I)),
+    ("hide", re.compile(r"\b(hide|hides|hiding|crouch|crouches)\b|прячется|скрывается|приседает", re.I)),
+    ("sit", re.compile(r"\b(sit|sits|sitting)\b|садится|сел|сидит", re.I)),
     ("wave", re.compile(r"\b(wave|waves|waving|hello|greet|greeting)\b|привет|машет|помах|здорова", re.I)),
     ("walk", re.compile(r"\b(walk|walking|walks|step|steps|enter|entering)\b|ид[её]т|шагает|шага|заходит", re.I)),
     ("dance", re.compile(r"\b(dance|dancing|dances|groove)\b|танц|двигается\s+под\s+музык", re.I)),
@@ -197,25 +204,25 @@ cyan = material("Electric cyan", (0.025, 0.65, 0.9), 0.25, 0.25, 0.35)
 violet = material("Neon violet", (0.34, 0.10, 0.85), 0.2, 0.25, 0.25)
 white = material("Warm white", (0.88, 0.93, 1.0), 0.0, 0.28)
 skin = material("Warm stylized skin", (0.78, 0.43, 0.27), 0.0, 0.52)
-story_palette_index = int(cfg.get("story_seed", 0)) % 4
 jacket_palette = (
-    (0.035, 0.32, 0.52),
-    (0.18, 0.12, 0.42),
-    (0.12, 0.34, 0.22),
-    (0.46, 0.16, 0.08),
+    (0.035, 0.32, 0.52), (0.18, 0.12, 0.42),
+    (0.12, 0.34, 0.22), (0.46, 0.16, 0.08),
+    (0.08, 0.28, 0.38), (0.34, 0.18, 0.25),
+    (0.24, 0.26, 0.09), (0.12, 0.18, 0.48),
 )
 hair_palette = (
-    (0.035, 0.025, 0.035),
-    (0.10, 0.045, 0.025),
-    (0.055, 0.075, 0.12),
-    (0.16, 0.12, 0.045),
+    (0.035, 0.025, 0.035), (0.10, 0.045, 0.025),
+    (0.055, 0.075, 0.12), (0.16, 0.12, 0.045),
+    (0.20, 0.20, 0.23), (0.035, 0.10, 0.10),
+    (0.25, 0.07, 0.035), (0.10, 0.06, 0.18),
 )
 accent_palette = (
-    (1.0, 0.32, 0.08),
-    (0.10, 0.82, 0.96),
-    (0.65, 0.30, 1.0),
-    (0.35, 0.95, 0.42),
+    (1.0, 0.32, 0.08), (0.10, 0.82, 0.96),
+    (0.65, 0.30, 1.0), (0.35, 0.95, 0.42),
+    (1.0, 0.72, 0.12), (0.95, 0.28, 0.42),
+    (0.18, 0.92, 0.68), (0.78, 0.54, 1.0),
 )
+story_palette_index = int(cfg.get("story_seed", 0)) % len(jacket_palette)
 shirt = material("Creator jacket", jacket_palette[story_palette_index], 0.12, 0.34)
 shirt_dark = material("Jacket trim", (0.018, 0.09, 0.17), 0.1, 0.35)
 pants = material("Dark trousers", (0.055, 0.075, 0.13), 0.0, 0.48)
@@ -344,10 +351,13 @@ sphere("Head", (0, 0, 1.98), (0.39, 0.34, 0.43), skin, "head")
 sphere("Hair cap", (0, 0.025, 2.25), (0.405, 0.35, 0.24), hair, "head")
 sphere("Hair fringe", (0, -0.26, 2.15), (0.27, 0.12, 0.13), hair, "head")
 eye_objects = []
+brow_objects = []
 for eye_x in (-0.14, 0.14):
     eye_obj = sphere("Eye", (eye_x, -0.318, 2.015), (0.045, 0.025, 0.064), eye, "head", 20, 12)
     eye_objects.append(eye_obj)
     sphere("Eye highlight", (eye_x - 0.012, -0.342, 2.04), (0.012, 0.009, 0.016), white, "head", 12, 8)
+    brow = sphere("Eyebrow", (eye_x, -0.315, 2.115), (0.065, 0.022, 0.018), hair, "head", 20, 10)
+    brow_objects.append(brow)
 sphere("Nose", (0, -0.345, 1.97), (0.045, 0.035, 0.055), skin, "head", 20, 12)
 mouth = sphere("Animated mouth", (0, -0.35, 1.855), (0.052, 0.022, 0.022), eye, "head", 24, 12)
 # Fixed gentle smile built from a bevelled curve.
@@ -448,8 +458,76 @@ planet_ring.name = "Space planet ring"
 planet_ring.data.materials.append(cyan)
 environment_objects["space"].append(planet_ring)
 
+# Script-selected story props. Only these safe built-in assets can be staged.
+story_prop_objects = {
+    "portal": [], "door": [], "chest": [], "computer": [],
+    "control": [], "book": [], "vehicle": [], "map": [],
+}
+portal_core_mat = material("Portal core", (0.035, 0.28, 0.72), 0.08, 0.18, 1.8)
+portal_ring_mat = material("Portal rim", (0.08, 0.72, 1.0), 0.55, 0.2, 1.4)
+bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=32, radius=1, location=(2.65, 1.45, 1.55))
+portal_core = bpy.context.object
+portal_core.name = "Story portal core"
+portal_core.scale = (0.66, 0.10, 0.95)
+portal_core.data.materials.append(portal_core_mat)
+bpy.ops.mesh.primitive_torus_add(major_radius=0.88, minor_radius=0.07, major_segments=64, minor_segments=16,
+                                location=(2.65, 1.30, 1.55), rotation=(math.radians(90), 0, 0))
+portal_ring = bpy.context.object
+portal_ring.name = "Story portal ring"
+portal_ring.data.materials.append(portal_ring_mat)
+story_prop_objects["portal"].extend((portal_core, portal_ring))
+
+# Hinged door with a visible frame.
+door_frame_left = story_box("Story door frame left", (2.05, 1.24, 1.25), (0.13, 0.22, 2.5), lab_metal)
+door_frame_right = story_box("Story door frame right", (3.15, 1.24, 1.25), (0.13, 0.22, 2.5), lab_metal)
+door_frame_top = story_box("Story door frame top", (2.60, 1.24, 2.45), (1.2, 0.22, 0.16), lab_metal)
+bpy.ops.object.empty_add(type="PLAIN_AXES", location=(2.12, 1.12, 0.05))
+door_pivot = bpy.context.object
+door_pivot.name = "Story door hinge"
+door_panel = story_box("Story door panel", (2.62, 1.12, 1.22), (0.94, 0.16, 2.30), wood)
+door_world = door_panel.matrix_world.copy()
+door_panel.parent = door_pivot
+door_panel.matrix_world = door_world
+story_prop_objects["door"].extend((door_frame_left, door_frame_right, door_frame_top, door_panel))
+
+# Treasure chest and an independently animated lid hinge.
+chest_base = story_box("Story chest base", (2.55, 0.95, 0.36), (1.0, 0.72, 0.62), wood)
+bpy.ops.object.empty_add(type="PLAIN_AXES", location=(2.55, 1.30, 0.66))
+chest_pivot = bpy.context.object
+chest_pivot.name = "Story chest hinge"
+chest_lid = story_box("Story chest lid", (2.55, 0.93, 0.71), (1.04, 0.78, 0.16), accent)
+chest_world = chest_lid.matrix_world.copy()
+chest_lid.parent = chest_pivot
+chest_lid.matrix_world = chest_world
+story_prop_objects["chest"].extend((chest_base, chest_lid))
+
+# Computer, control panel, book, vehicle and map props.
+desk = story_box("Story computer desk", (2.55, 1.18, 0.62), (1.65, 0.72, 0.18), wood)
+monitor = story_box("Story monitor", (2.55, 1.35, 1.30), (1.10, 0.16, 0.78), lab_metal)
+screen = story_box("Story monitor screen", (2.55, 1.245, 1.32), (0.91, 0.025, 0.58), portal_core_mat)
+story_prop_objects["computer"].extend((desk, monitor, screen))
+control_base = story_box("Story control console", (2.55, 1.10, 0.68), (1.25, 0.60, 0.35), lab_metal)
+console_button = sphere("Story console button", (2.55, 0.76, 0.90), (0.13, 0.08, 0.10), accent)
+lever = cylinder("Story control lever", (2.95, 0.85, 1.00), 0.045, 0.48, accent, 0.02)
+lever.rotation_euler[1] = math.radians(22)
+story_prop_objects["control"].extend((control_base, console_button, lever))
+book_cover = story_box("Story journal", (2.55, 0.95, 0.44), (0.65, 0.48, 0.12), accent)
+book_pages = story_box("Story journal pages", (2.55, 0.91, 0.51), (0.58, 0.43, 0.045), white)
+story_prop_objects["book"].extend((book_cover, book_pages))
+vehicle_body = story_box("Story vehicle body", (2.60, 1.35, 0.82), (1.55, 0.66, 0.72), lab_metal)
+vehicle_nose = sphere("Story vehicle nose", (3.38, 1.35, 0.82), (0.38, 0.35, 0.36), accent)
+vehicle_window = story_box("Story vehicle window", (2.72, 0.99, 1.04), (0.62, 0.035, 0.34), portal_core_mat)
+story_prop_objects["vehicle"].extend((vehicle_body, vehicle_nose, vehicle_window))
+map_board = story_box("Story map board", (2.55, 1.24, 1.22), (1.35, 0.10, 0.95), wood)
+map_sheet = story_box("Story map paper", (2.55, 1.17, 1.22), (1.16, 0.025, 0.77), white)
+story_prop_objects["map"].extend((map_board, map_sheet))
+
 # Sets begin hidden; the timeline switches only the environment selected by a beat.
 for prop_group in environment_objects.values():
+    for prop in prop_group:
+        prop.hide_render = True
+        prop.keyframe_insert(data_path="hide_render", frame=0)
+for prop_group in story_prop_objects.values():
     for prop in prop_group:
         prop.hide_render = True
         prop.keyframe_insert(data_path="hide_render", frame=0)
@@ -566,34 +644,63 @@ shots = cfg.get("shots") or [{
     "environment": "studio", "camera": "medium", "expression": "neutral", "caption": ""
 }]
 camera_presets = {
-    "wide": ((0.0, -8.8, 3.0), 42.0),
+    "wide": ((0.0, -9.4, 3.05), 40.0),
     "medium": ((0.0, -7.0, 2.55), 52.0),
     "close": ((0.0, -4.8, 2.12), 70.0),
     "tracking": ((-3.8, -6.4, 2.65), 48.0),
     "low": ((0.0, -7.5, 1.0), 52.0),
     "side": ((-5.3, -5.8, 2.55), 50.0),
     "overhead": ((0.0, -5.0, 6.4), 46.0),
+    "over_shoulder": ((-2.7, -5.3, 2.35), 58.0),
+    "crane": ((0.0, -9.0, 5.5), 38.0),
+    "orbit": ((4.9, -6.6, 3.0), 46.0),
+    "dutch": ((-3.2, -6.0, 2.55), 50.0),
 }
 for shot in shots:
     start_frame = max(1, int(round(float(shot["start_seconds"]) * FPS)) + 1)
     end_frame = min(scene.frame_end, max(start_frame, int(round(float(shot["end_seconds"]) * FPS))))
     camera_location, lens = camera_presets.get(shot.get("camera", "medium"), camera_presets["medium"])
+    speaker_index = int(shot.get("speaker_index", 0))
+    has_cast = len(cfg.get("cast") or []) >= 2
+    focus_x = (-0.86 if speaker_index % 2 == 0 else 0.86) if has_cast and shot.get("camera") not in {"wide", "crane", "overhead"} else 0.0
+    camera_location = (camera_location[0] + focus_x, camera_location[1], camera_location[2])
     bpy.ops.object.camera_add(location=camera_location)
     shot_camera = bpy.context.object
     shot_camera.name = "Shot %02d camera %s" % (shot.get("index", 1), shot.get("camera", "medium"))
     shot_camera.data.lens = lens
     shot_camera.rotation_euler = (Vector(target.location) - shot_camera.location).to_track_quat("-Z", "Y").to_euler()
+    bpy.ops.object.empty_add(type="PLAIN_AXES", location=(focus_x, 0.0, 1.48))
+    shot_focus = bpy.context.object
+    shot_focus.name = "Shot %02d focus" % shot.get("index", 1)
     track = shot_camera.constraints.new(type="TRACK_TO")
-    track.target = target
+    track.target = shot_focus
     track.track_axis = "TRACK_NEGATIVE_Z"
     track.up_axis = "UP_Y"
+    shot_camera.data.dof.use_dof = True
+    shot_camera.data.dof.focus_object = shot_focus
+    shot_camera.data.dof.aperture_fstop = 5.6 if shot.get("camera") in {"close", "over_shoulder"} else 8.0
     shot_camera.keyframe_insert(data_path="location", frame=start_frame)
-    shot_camera.location = (
-        camera_location[0] * 0.97,
-        camera_location[1] + 0.28,
-        camera_location[2] + 0.06,
-    )
+    move = shot.get("camera_move", "push_in")
+    end_x = camera_location[0] * 0.97
+    end_y = camera_location[1] + 0.28
+    end_z = camera_location[2] + 0.06
+    if move == "tracking":
+        end_x += 0.46
+    elif move == "crane_up":
+        end_z += 0.58
+    elif move == "orbit":
+        end_x -= 0.34
+    elif move == "reveal":
+        end_x += 0.28 if int(cfg.get("story_seed", 0)) % 2 else -0.28
+        end_z += 0.20
+    shot_camera.location = (end_x, end_y, end_z)
     shot_camera.keyframe_insert(data_path="location", frame=end_frame)
+    shot_camera.data.lens = lens
+    shot_camera.data.keyframe_insert(data_path="lens", frame=start_frame)
+    shot_camera.data.lens = lens + (6.0 if move == "push_in" else 0.0)
+    shot_camera.data.keyframe_insert(data_path="lens", frame=end_frame)
+    if shot.get("camera") == "dutch":
+        shot_camera.rotation_euler[2] += math.radians(4.5)
     marker = scene.timeline_markers.new("SHOT_%02d_%s" % (shot.get("index", 1), shot.get("camera", "medium")),
                                         frame=start_frame)
     marker.camera = shot_camera
@@ -605,6 +712,33 @@ for shot in shots:
         for prop in props:
             prop.hide_render = env_name != environment
             prop.keyframe_insert(data_path="hide_render", frame=start_frame)
+
+    selected_props = set(shot.get("props", []))
+    for prop_name, prop_group in story_prop_objects.items():
+        for prop in prop_group:
+            prop.hide_render = prop_name not in selected_props
+            prop.keyframe_insert(data_path="hide_render", frame=start_frame)
+    action_name = shot.get("action", "present")
+    if "door" in selected_props:
+        door_pivot.rotation_euler[2] = 0.0
+        door_pivot.keyframe_insert(data_path="rotation_euler", frame=start_frame)
+        door_pivot.rotation_euler[2] = -1.18 if action_name == "open" else 0.0
+        door_pivot.keyframe_insert(data_path="rotation_euler", frame=end_frame)
+    if "chest" in selected_props:
+        chest_pivot.rotation_euler[1] = 0.0
+        chest_pivot.keyframe_insert(data_path="rotation_euler", frame=start_frame)
+        chest_pivot.rotation_euler[1] = -0.92 if action_name == "open" else 0.0
+        chest_pivot.keyframe_insert(data_path="rotation_euler", frame=end_frame)
+    if "portal" in selected_props:
+        portal_ring.rotation_euler[1] = 0.0
+        portal_ring.keyframe_insert(data_path="rotation_euler", frame=start_frame)
+        portal_ring.rotation_euler[1] = math.tau
+        portal_ring.keyframe_insert(data_path="rotation_euler", frame=end_frame)
+    if "control" in selected_props:
+        console_button.location.z = 0.90
+        console_button.keyframe_insert(data_path="location", frame=start_frame)
+        console_button.location.z = 0.78 if action_name == "activate" else 0.90
+        console_button.keyframe_insert(data_path="location", frame=end_frame)
 
     caption = str(shot.get("caption", "")).strip()
     if caption:
@@ -650,12 +784,17 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
         "wave": 3.2, "walk": 1.4, "run": 0.9, "jump": 1.25,
         "dance": 2.4, "present": 3.0, "nod": 2.0, "turn": 4.0,
         "clap": 1.4, "point": 2.2, "react": 1.8, "look": 2.6,
+        "open": 2.2, "collect": 1.3, "activate": 1.8, "inspect": 2.3,
+        "climb": 1.1, "hide": 2.0, "sit": 3.2,
     }.get(action, 3.0)
     phase = (segment_time / cycle_seconds) * math.tau
     bounce = 0.035 * math.sin(phase * 2.0)
     if action == "jump":
         bounce += 0.42 * max(0.0, math.sin(phase))
-    root.location = (0, 0, bounce)
+    travel_progress = min(1.0, max(0.0, segment_time / max(0.1, segment_duration)))
+    travel_x = (travel_progress - 0.5) * (0.58 if action in ("walk", "run") else 0.24 if action == "climb" else 0.0)
+    crouch = -0.22 if action in ("hide", "sit", "collect") else 0.0
+    root.location = (travel_x, 0, bounce + crouch)
     spine.rotation_euler = (0.025 * math.sin(phase), 0, 0.035 * math.sin(phase))
     head.rotation_euler = (0.025 * math.sin(phase * 1.3), 0, 0.025 * math.sin(phase * 0.7))
 
@@ -704,6 +843,32 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
         head.rotation_euler = (0.16 * math.sin(phase), 0, 0.10 * math.sin(phase * 1.2))
     elif action == "look":
         head.rotation_euler = (0.04 * math.sin(phase), 0, 0.50 * math.sin(phase))
+    elif action == "open":
+        spine.rotation_euler = (0.08, 0, 0.10 * math.sin(phase))
+        arm_r.rotation_euler = (0.0, -0.45, -0.20)
+        fore_r.rotation_euler = (0.0, 0.0, 0.62 + 0.08 * math.sin(phase))
+    elif action in ("activate", "inspect"):
+        head.rotation_euler = (0.08 * math.sin(phase), 0, -0.22)
+        arm_r.rotation_euler = (0.0, -0.38, -0.18)
+        fore_r.rotation_euler = (0.0, 0.0, 0.52 + 0.06 * math.sin(phase))
+    elif action == "collect":
+        spine.rotation_euler = (0.24, 0, 0)
+        arm_r.rotation_euler = (0.0, -0.12, -0.42)
+        fore_r.rotation_euler = (0.0, 0.0, 0.46)
+    elif action == "climb":
+        arm_l.rotation_euler = (0.0, -0.54 + 0.20 * math.sin(phase), 0.18)
+        arm_r.rotation_euler = (0.0, -0.54 - 0.20 * math.sin(phase), -0.18)
+        leg_l.rotation_euler = (0.30 * math.sin(phase * 2.0), 0, 0)
+        leg_r.rotation_euler = (-0.30 * math.sin(phase * 2.0), 0, 0)
+    elif action == "hide":
+        spine.rotation_euler = (-0.18, 0, 0)
+        head.rotation_euler = (0.04 * math.sin(phase), 0, 0.18 * math.sin(phase))
+        arm_l.rotation_euler = (0.0, -0.36, 0.25)
+        arm_r.rotation_euler = (0.0, -0.36, -0.25)
+    elif action == "sit":
+        leg_l.rotation_euler = (0.70, 0, 0)
+        leg_r.rotation_euler = (0.70, 0, 0)
+        spine.rotation_euler = (0.06, 0, 0)
     # Procedural facial performance: periodic blinks plus shot-specific expression.
     blink_period = FPS * 3
     blink_phase = frame % blink_period
@@ -713,6 +878,9 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
         expression_scale = 1.22 if expression == "surprised" else (1.08 if expression == "happy" else 1.0)
         eye_obj.scale.z = expression_scale * max(0.10, 1.0 - 0.90 * blink_envelope)
         eye_obj.keyframe_insert(data_path="scale", frame=frame)
+    for brow_obj in brow_objects:
+        brow_obj.scale.z = 1.45 if expression == "surprised" else (1.18 if expression == "focused" else 1.0)
+        brow_obj.keyframe_insert(data_path="scale", frame=frame)
     if shot.get("caption") or action in ("present", "nod"):
         mouth.scale.z = (1.35 if expression == "surprised" else 1.0) * (
             0.25 + 1.05 * (0.5 + 0.5 * math.sin(phase * 5.0))
@@ -723,6 +891,54 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
 
     for pose_bone in (root, spine, head, arm_l, arm_r, fore_l, fore_r, leg_l, leg_r):
         pose_bone.keyframe_insert(data_path="location" if pose_bone.name == "root" else "rotation_euler", frame=frame)
+
+# Add a second original character for dialogue-driven two-person scenes.
+# The clone reuses the vetted rig/action, but has its own mesh data, materials and placement.
+cast = cfg.get("cast") or []
+if len(cast) >= 2:
+    rig.location.x = -0.86
+    source_children = [obj for obj in bpy.context.scene.objects if obj.parent == rig]
+    bpy.ops.object.select_all(action="DESELECT")
+    rig.select_set(True)
+    for child in source_children:
+        child.select_set(True)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.duplicate()
+    duplicates = list(bpy.context.selected_objects)
+    companion_rig = next((obj for obj in duplicates if obj.type == "ARMATURE"), None)
+    if companion_rig is not None:
+        companion_rig.name = "Companion • RIG"
+        companion_rig.data = companion_rig.data.copy()
+        companion_rig.location.x = 0.86
+        companion_rig.rotation_euler[2] = math.radians(8.0)
+        companion_jacket = material(
+            "Companion jacket", jacket_palette[(story_palette_index + 3) % len(jacket_palette)], 0.12, 0.34
+        )
+        companion_hair = material(
+            "Companion hair", hair_palette[(story_palette_index + 5) % len(hair_palette)], 0.0, 0.62
+        )
+        companion_accent = material(
+            "Companion accent", accent_palette[(story_palette_index + 2) % len(accent_palette)], 0.15, 0.3, 0.12
+        )
+        for duplicate in duplicates:
+            if duplicate == companion_rig:
+                continue
+            if duplicate.type == "MESH":
+                duplicate.data = duplicate.data.copy()
+                for slot_index, old_material in enumerate(duplicate.data.materials):
+                    if old_material == shirt:
+                        duplicate.data.materials[slot_index] = companion_jacket
+                    elif old_material == hair:
+                        duplicate.data.materials[slot_index] = companion_hair
+                    elif old_material == accent:
+                        duplicate.data.materials[slot_index] = companion_accent
+                for modifier in duplicate.modifiers:
+                    if modifier.type == "ARMATURE":
+                        modifier.object = companion_rig
+            if duplicate.parent == rig:
+                world_matrix = duplicate.matrix_world.copy()
+                duplicate.parent = companion_rig
+                duplicate.matrix_world = world_matrix
 
 # Every shot camera has its own restrained push-in; marker cameras perform the cuts.
 # Smooth interpolation for camera and body channels.
