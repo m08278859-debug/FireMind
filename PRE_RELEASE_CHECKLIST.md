@@ -72,7 +72,8 @@
 - [ ] Editable project ZIP contains only animation.mp4, firemotion_scene.blend, storyboard.json and README.txt.
 - [ ] Blender runs with a restricted environment that does not inherit API secrets, with a single-job lock and timeout.
 - [ ] Temporary render workspaces are deleted after success and failure.
-- [ ] Neutral preset/action allowlists and all FM01–FM45 filters are tested; image uploads, custom scripts and arbitrary assets remain unavailable.
+- [ ] Plain-text screenplay parser is tested for scene headings, dialogue, action/environment detection and the 24-shot ceiling; executable scripts, image uploads and arbitrary assets remain unavailable.
+- [ ] Blender tests verify marker-driven virtual camera cuts, per-shot environment visibility, captions and the one-hour media-duration limit.
 - [ ] A real backend host has sufficient CPU/RAM, disk and rendering capacity and is monitored; no public host is provisioned by this repository.
 - [ ] Server-side hosting and electricity costs are disclosed even though paid inference APIs have been removed.
 - [ ] Production release gate remains closed until the responsible adult project operator completes security, privacy, host access and log-retention review.
