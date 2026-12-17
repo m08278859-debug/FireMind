@@ -61,3 +61,16 @@ jobs:
         run: |
           python -m unittest discover -s tests -v
           python -m unittest test_model_connector test_media_generation test_gateway -v
+
+      - name: Build the backend image and run real SprongMotion CPU inference inside Docker
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --pull -t firemind-backend:ci ./backend
+          mkdir -p "$RUNNER_TEMP/firemotion-models" "$RUNNER_TEMP/firemotion-docker-smoke"
+          docker run --rm \
+            -e FIREMIND_MODEL_DIR=/data/firemotion/models \
+            -v "$RUNNER_TEMP/firemotion-models:/data/firemotion/models" \
+            -v "$RUNNER_TEMP/firemotion-docker-smoke:/tmp/firemotion-docker-smoke" \
+            firemind-backend:ci \
+            python -c 'from pathlib import Path; import shutil; from sprongmotion import prepare_motion_bvh; assert shutil.which("blender"); assert shutil.which("ffprobe"); result = prepare_motion_bvh({"story_seed": 7, "shots": [{"action": "wave", "duration_seconds": 2.0}]}, Path("/tmp/firemotion-docker-smoke")); assert result and result["engine"] == "SprongMotion-14M"; print("Docker image: Blender + ffprobe + real SprongMotion CPU inference OK")'
