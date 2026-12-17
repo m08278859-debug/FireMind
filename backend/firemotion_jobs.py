@@ -130,6 +130,29 @@ def submit_job(
     }
 
 
+def _cleanup_expired_results() -> None:
+    cutoff = time.time() - RESULT_RETENTION_SECONDS
+    with _db() as connection:
+        rows = connection.execute(
+            "SELECT job_id, file_path FROM firemotion_jobs "
+            "WHERE status='completed' AND completed_at < ?",
+            (cutoff,),
+        ).fetchall()
+        for row in rows:
+            try:
+                path = Path(row["file_path"]).resolve() if row["file_path"] else None
+                root = storage_root().resolve()
+                if path is not None and root in path.parents:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                continue
+            connection.execute(
+                "UPDATE firemotion_jobs SET status='expired', file_path=NULL, "
+                "updated_at=? WHERE job_id=?",
+                (time.time(), row["job_id"]),
+            )
+
+
 def _claim_next_job() -> dict[str, Any] | None:
     with _db() as connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -168,7 +191,14 @@ def _settle_quota(job: dict[str, Any], success: bool, usage_db: str) -> None:
 
 
 def _run_worker(usage_db: str) -> None:
+    last_cleanup = 0.0
     while True:
+        if time.time() - last_cleanup >= 300:
+            try:
+                _cleanup_expired_results()
+            except Exception:
+                pass
+            last_cleanup = time.time()
         job = _claim_next_job()
         if job is None:
             time.sleep(_POLL_SECONDS)
