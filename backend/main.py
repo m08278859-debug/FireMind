@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from security_core import inspect_assistant_text, inspect_user_text
 from model_connector import get_model, list_models
+from hf_model_catalog import hf_model_catalog
 from usage_store import (
     check_request_rate, derive_install_hash, get_usage_snapshot,
     reserve_feature, settle_reservation, QuotaExceeded, RateLimitExceeded,
@@ -148,7 +149,14 @@ async def models(
 ) -> dict[str, Any]:
     require_auth(authorization)
     require_install_identity(install_id)
-    return list_models()
+    local_catalog = list_models()
+    combined = list(local_catalog.get("data", []))
+    known_ids = {item.get("id") for item in combined if isinstance(item, dict)}
+    for item in await hf_model_catalog.public_models():
+        if item.get("id") not in known_ids:
+            combined.append(item)
+            known_ids.add(item.get("id"))
+    return {"object": "list", "data": combined}
 
 
 @app.get("/v1/usage")
@@ -265,8 +273,12 @@ async def chat_completions(
         raise HTTPException(status_code=400, detail="model must be a model ID string")
     try:
         route = get_model(requested_model)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="Requested model is not available") from exc
+    except KeyError:
+        # Remote IDs are accepted only after appearing in the authenticated
+        # Hugging Face router catalog; arbitrary IDs and URLs are rejected.
+        route = await hf_model_catalog.get_route(requested_model)
+        if route is None:
+            raise HTTPException(status_code=404, detail="Requested model is not available")
 
     # The 45 deterministic local rules run before any model request.
     # Six external model providers remain disabled; no prompts leave this host.
