@@ -20,6 +20,12 @@ class P2PAdminAuthTests(unittest.TestCase):
 
             main._require_p2p_admin("Bearer " + admin_secret)
 
+    def test_placeholder_admin_secret_fails_closed(self):
+        with patch.object(main, "FIREMIND_P2P_ADMIN_TOKEN", "replace_with_a_different_random_admin_secret"):
+            with self.assertRaises(HTTPException) as raised:
+                main._require_p2p_admin("Bearer replace_with_a_different_random_admin_secret")
+            self.assertEqual(raised.exception.status_code, 503)
+
     def test_missing_admin_secret_fails_closed(self):
         with patch.object(main, "FIREMIND_P2P_ADMIN_TOKEN", ""):
             with self.assertRaises(HTTPException) as raised:
