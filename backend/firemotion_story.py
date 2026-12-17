@@ -122,10 +122,18 @@ def _split_blocks(script: str) -> list[str]:
             continue
         sentences = re.split(r"(?<=[.!?…])\s+(?=[A-ZА-ЯЁ0-9«\"—])", line)
         for sentence in sentences:
-            beat = sentence.strip()
-            if not beat:
-                continue
-            blocks.append(f"{scene_heading}\n{beat}" if scene_heading else beat)
+            # Split temporal clauses into separate editable shots. Conjunctions
+            # such as "and" are deliberately preserved to avoid breaking noun phrases.
+            clauses = re.split(
+                r"\s+(?:then|after that|suddenly|meanwhile|next|затем|потом|внезапно|после этого|тем временем)\s+",
+                sentence,
+                flags=re.I,
+            )
+            for clause in clauses:
+                beat = clause.strip()
+                if not beat:
+                    continue
+                blocks.append(f"{scene_heading}\n{beat}" if scene_heading else beat)
     return blocks or [script.strip()]
 
 
