@@ -32,7 +32,10 @@ def sample_payload(duration=1.0, count=3):
             for name in BONES
         }
         if index:
-            transforms["root"]["position"] = [0.1 * index, 0.0, 0.0]
+            # Values here are already parent-relative Blockbench pixel offsets.
+            transforms["root"]["position"] = [
+                1.45 * index, 4.35 * index, -2.9 * index
+            ]
         samples.append({"time": sample_time, "bones": transforms})
     return {
         "schema": "firemotion.blockbench.motion.v1",
@@ -70,9 +73,14 @@ class BlockbenchExportTests(unittest.TestCase):
         document = build_blockbench_document(sample_payload())
         root_uuid = next(group["uuid"] for group in document["groups"] if group["name"] == "root")
         root_tracks = document["animations"][0]["animators"][root_uuid]["keyframes"]
+        position_keys = [kf for kf in root_tracks if kf["channel"] == "position"]
+        self.assertEqual(len(position_keys), 3)
         self.assertEqual(
-            len([kf for kf in root_tracks if kf["channel"] == "position"]),
-            3,
+            [
+                position_keys[-1]["data_points"][0][axis]
+                for axis in ("x", "y", "z")
+            ],
+            [2.9, 8.7, -5.8],
         )
 
     def test_rejects_animation_longer_than_blockbench_export_limit(self):
