@@ -58,6 +58,43 @@ class GatewaySecurityTests(unittest.TestCase):
             response = self.client.get("/v1/models")
         self.assertEqual(response.status_code, 401)
 
+    def test_animation_catalog_reports_server_motion_and_native_blockbench_export(self):
+        motion_status = {
+            "name": "SprongMotion-14M",
+            "engine": "CPU text-to-motion",
+            "model_cached_on_server": False,
+            "model_downloads_to_phone": False,
+            "model_download_on_first_use": True,
+            "notes": "22-joint body motion; no fingers or exact object contact.",
+        }
+        catalog = {
+            "configured": True,
+            "outputs": ["mp4", "project-zip"],
+            "engines": {"blender_local": {"configured": True}},
+        }
+        with (
+            patch("main.FIREMIND_API_KEY", VALID_KEY),
+            patch("main.FIREMIND_ENV", "development"),
+            patch("main.sprongmotion_model_status", return_value=motion_status),
+            patch("main.firemotion_catalog_status", return_value=catalog),
+            patch("main.firemotion_constrained_output_available", return_value=True),
+        ):
+            response = self.client.get(
+                "/v1/animation/models",
+                headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
+            )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        firemotion = body["data"][0]
+        self.assertIn("Blockbench (.bbmodel)", firemotion["targets"])
+        self.assertFalse(firemotion["models_download_to_phone"])
+        self.assertFalse(firemotion["motion_model"]["model_downloads_to_phone"])
+        self.assertTrue(firemotion["motion_model"]["model_download_on_first_use"])
+        self.assertEqual(
+            body["tools"]["blockbench"],
+            "native_animated_bbmodel_export_plus_offline_asset_editor",
+        )
+
     def test_usage_endpoint_returns_installation_quotas_without_exposing_id(self):
         with patch("main.FIREMIND_API_KEY", VALID_KEY):
             response = self.client.get(
