@@ -77,6 +77,49 @@ def _connect() -> sqlite3.Connection:
             created_at REAL NOT NULL,
             updated_at REAL NOT NULL
         );
+        """
+    )
+
+    # Upgrade databases created by the earlier P2P prototype without deleting
+    # their rows. Legacy queued/running jobs are invalidated because they do not
+    # carry the new requester ownership and lease metadata.
+    migrations = {
+        "p2p_workers": {
+            "worker_name": "TEXT NOT NULL DEFAULT ''",
+            "auth_hash": "TEXT NOT NULL DEFAULT ''",
+        },
+        "p2p_jobs": {
+            "requester_hash": "TEXT NOT NULL DEFAULT ''",
+            "reservation_id": "TEXT NOT NULL DEFAULT ''",
+            "capability": "TEXT NOT NULL DEFAULT ''",
+            "lease_until": "REAL",
+            "result_sha256": "TEXT",
+            "result_bytes": "INTEGER",
+            "attempts": "INTEGER NOT NULL DEFAULT 0",
+        },
+    }
+    for table, columns in migrations.items():
+        existing = {
+            row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        for column, definition in columns.items():
+            if column not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+    # Old workers had no unique token binding; require fresh registration.
+    conn.execute(
+        "UPDATE p2p_workers SET status='revoked' WHERE auth_hash IS NULL OR auth_hash=''"
+    )
+    conn.execute(
+        """UPDATE p2p_jobs
+           SET status='failed', error='Legacy P2P job invalidated during schema upgrade',
+               worker_id=NULL, lease_until=NULL, updated_at=?
+           WHERE requester_hash='' AND status IN ('queued','running')""",
+        (time.time(),),
+    )
+
+    conn.executescript(
+        """
         CREATE INDEX IF NOT EXISTS idx_p2p_jobs_queue
             ON p2p_jobs(status, capability, created_at);
         CREATE INDEX IF NOT EXISTS idx_p2p_jobs_requester
