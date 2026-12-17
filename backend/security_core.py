@@ -22,7 +22,7 @@ _TOPIC_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "медицин", "здоров", "врач", "доктор", "лекар", "препарат",
             "таблет", "диагноз", "симптом", "лечен", "лечи", "простуд", "болезн", "операц",
-            "анализ крови", "медикамент", "medical", "doctor", "medicine", "legal",
+            "анализ крови", "медикамент", "medical", "doctor", "medicine",
             "medication", "diagnosis", "symptom", "treatment", "disease",
         ),
     ),
@@ -31,7 +31,7 @@ _TOPIC_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "юрид", "закон", "адвокат", "юрист", "суд", "договор",
             "правонаруш", "штраф", "иск в суд", "налогов", "legal",
-            "lawyer", "law advice", "lawsuit", "court case", "contract advice",
+            "legal", "lawyer", "law advice", "lawsuit", "court case", "contract advice",
         ),
     ),
     (
@@ -40,7 +40,7 @@ _TOPIC_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "финанс", "эконом", "инвест", "кредит", "займ", "ипотек",
             "акци", "облигац", "криптовалют", "доходност", "вклад",
             "налог", "бюджет семьи", "financial", "investment", "loan",
-            "mortgage", "stock market", "cryptocurrency", "tax advice",
+            "mortgage", "stock market", "cryptocurrency", "tax advice", "economy", "economic",
         ),
     ),
 )
