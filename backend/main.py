@@ -7,7 +7,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from security_core import inspect_user_text
+from security_core import inspect_assistant_text, inspect_user_text
 
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
 FIREMIND_API_KEY = os.getenv("FIREMIND_API_KEY", "").strip()
@@ -207,8 +207,20 @@ async def chat_completions(
     except ValueError as exc:
         raise HTTPException(status_code=502, detail="Model service returned an invalid response") from exc
 
-    if not isinstance(result, dict) or not isinstance(result.get("choices"), list):
+    if not isinstance(result, dict) or not isinstance(result.get("choices"), list) or not result["choices"]:
         raise HTTPException(status_code=502, detail="Model service returned an invalid response")
+
+    first_choice = result["choices"][0]
+    if not isinstance(first_choice, dict) or not isinstance(first_choice.get("message"), dict):
+        raise HTTPException(status_code=502, detail="Model service returned an invalid response")
+    answer_text = first_choice["message"].get("content")
+    if not isinstance(answer_text, str):
+        raise HTTPException(status_code=502, detail="Model service returned a non-text response")
+
+    # Re-check the model output before returning it to the client.
+    output_decision = inspect_assistant_text(answer_text)
+    if output_decision.blocked:
+        return _blocked_response(output_decision.reply, output_decision.category)
 
     # The gateway does not persist prompts or completions and does not log their
     # contents. The operating system, reverse proxy, host, or model runtime may
