@@ -122,7 +122,9 @@ async def generate_kimodo_motion(
         "version": version,
         "input": {
             "prompt": prompt.strip(),
+            "model": "Kimodo-SOMA-RP-v1.1",
             "duration": duration,
+            "diffusion_steps": 100,
             "output_format": output_format,
             "preview": False,
             "skeleton_mesh": True,
