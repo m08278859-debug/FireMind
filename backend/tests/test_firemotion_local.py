@@ -99,6 +99,8 @@ class FireMotionLocalTests(unittest.TestCase):
         self.assertIn('if "target" in operator_properties:', _BLENDER_SCRIPT)
         self.assertIn("sprongmotion_enabled", _BLENDER_SCRIPT)
         self.assertIn("def write_blockbench_obj(", _BLENDER_SCRIPT)
+        self.assertIn("def write_blockbench_motion(", _BLENDER_SCRIPT)
+        self.assertIn('firemotion.blockbench.motion.v1', _BLENDER_SCRIPT)
         self.assertIn('obj.get("firemotion_character_mesh", False)', _BLENDER_SCRIPT)
         self.assertIn('light_obj.data.keyframe_insert(data_path="color", frame=start_frame)', _BLENDER_SCRIPT)
 
@@ -140,7 +142,7 @@ Nova: Я активирую панель.""",
         from firemotion_local import render_firemotion
         # CI puts the pinned SprongMotion runner on PATH and provides a temporary
         # server-side model cache. This checks model -> BVH -> Blender retarget
-        # -> MP4 + editable Blender scene + Blockbench OBJ/MTL end to end.
+        # -> MP4 + editable Blender scene + native animated Blockbench .bbmodel.
         fast_script = (
             _BLENDER_SCRIPT
             .replace("scene.render.resolution_percentage = 100", "scene.render.resolution_percentage = 25")
@@ -169,6 +171,7 @@ Nova: Я активирую панель.""",
                     "firemotion_scene.blend",
                     "firemotion_blockbench_model.obj",
                     "firemotion_blockbench_model.mtl",
+                    "firemotion_blockbench_animation.bbmodel",
                     "storyboard.json",
                     "README.txt",
                 },
@@ -176,10 +179,25 @@ Nova: Я активирую панель.""",
             mp4 = archive.read("animation.mp4")
             obj = archive.read("firemotion_blockbench_model.obj").decode("utf-8")
             mtl = archive.read("firemotion_blockbench_model.mtl").decode("utf-8")
+            bbmodel = json.loads(
+                archive.read("firemotion_blockbench_animation.bbmodel").decode("utf-8")
+            )
         self.assertEqual(mp4[4:8], b"ftyp")
         self.assertIn("\nv ", obj)
         self.assertIn("\nf ", obj)
         self.assertIn("newmtl ", mtl)
+        self.assertEqual(bbmodel["meta"]["model_format"], "free")
+        self.assertEqual(len(bbmodel["groups"]), 11)
+        self.assertEqual(len(bbmodel["animations"]), 1)
+        self.assertGreater(
+            sum(
+                len(animator["keyframes"])
+                for animator in bbmodel["animations"][0]["animators"].values()
+            ),
+            20,
+        )
+        self.assertEqual(result["blockbench_export"], "animated-native-bbmodel")
+        self.assertEqual(result["blockbench_animation_seconds"], 2.0)
         self.assertEqual(result["media_validation"]["fps"], 24)
         self.assertEqual(result["media_validation"]["width"], 320)
         self.assertEqual(result["media_validation"]["height"], 180)
