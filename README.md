@@ -12,6 +12,14 @@ FireMind is an Android chat client for the Fire 1 GGUF model and a separately ho
 - **No inference server is deployed by this repository.**
 - **Public inference is disabled in production mode.** The current release gate is deliberately closed.
 
+## Fire 1 and FireMotion
+
+- **Fire 1** is the universal text/coding assistant.
+- **FireMotion** is a separate animation studio with one user-facing entry. It automatically chooses an internal 3D motion or video engine according to the requested export format; the user does not select provider models.
+- The 3D motion path uses Kimodo by default. Paid Uthana auto-routing requires two explicit server-operator switches. MP4 requests use the configured hosted video renderer.
+- The FireMotion screen adds director-style prompt guidance and sequential motion-segment timing. The current model adapters produce short skeletal motion or video clips, not complete edited films.
+- Generated visual files remain blocked until an independently validated visual moderation stage can inspect images, video frames, and 3D assets. The router cannot bypass this gate.
+
 ## Security implemented
 
 - 45 separate deterministic local regex checks (FM01-FM45) are registered and tested.
