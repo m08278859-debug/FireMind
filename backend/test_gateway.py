@@ -92,10 +92,12 @@ class GatewaySecurityTests(unittest.TestCase):
             upstream_model="worker-model",
             health_path=None,
         )
-        with patch("main.FIREMIND_API_KEY", VALID_KEY), \\
-             patch("main.FIREMIND_ENV", "development"), \\
-             patch("main.get_model", return_value=route), \\
-             patch("main.httpx.AsyncClient", FakeAsyncClient):
+        with (
+            patch("main.FIREMIND_API_KEY", VALID_KEY),
+            patch("main.FIREMIND_ENV", "development"),
+            patch("main.get_model", return_value=route),
+            patch("main.httpx.AsyncClient", FakeAsyncClient),
+        ):
             response = self.client.post(
                 "/v1/chat/completions",
                 headers={"Authorization": f"Bearer {VALID_KEY}"},
