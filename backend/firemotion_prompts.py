@@ -15,20 +15,19 @@ def build_firemotion_prompt(user_prompt: str, output_format: str) -> str:
     output_format = output_format.strip().lower()
     if output_format == "mp4":
         direction = (
-            "Creator-video direction: keep one clear visual subject; use deliberate "
-            "framing, coherent lighting, stable camera movement, smooth temporal "
-            "continuity, consistent character and environment details, readable "
-            "action, and clean transitions. Aim for a polished short-form video."
+            "keep one clear visual subject, deliberate framing, coherent lighting, "
+            "stable camera movement, smooth temporal continuity, consistent character "
+            "and environment details, readable action, clean transitions, and a polished "
+            "short-form creator-video composition"
         )
     elif output_format in {"glb", "bvh", "fbx"}:
         direction = (
-            "3D animation direction: establish a readable starting pose; use clear "
-            "key poses, natural timing, smooth acceleration and deceleration, balanced "
-            "weight shifts, stable foot contact where applicable, consistent motion, "
-            "and a clean settled ending pose."
+            "use a readable starting pose, clear key poses, natural timing, smooth "
+            "acceleration and deceleration, balanced weight shifts, stable foot contact "
+            "where applicable, consistent motion, and a clean settled ending pose"
         )
     else:
         raise ValueError("Unsupported FireMotion output format")
 
     # The user text is never rewritten or silently discarded.
-    return f"{prompt}\n\n{direction}"
+    return f"{prompt.rstrip()} ; {direction}"
