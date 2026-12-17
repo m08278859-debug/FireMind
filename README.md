@@ -7,46 +7,44 @@ FireMind is an Android chat client for the Fire 1 GGUF model, plus a small HTTP 
 - Android client source and GitHub Actions APK build workflow are included.
 - A Docker Compose setup is included for a model server and an API gateway.
 - The model file is fetched from the Hugging Face repository configured in `docker-compose.yml`.
-- **No inference server is currently deployed or running.** The app cannot generate model answers until a server with sufficient RAM/CPU (or GPU) is deployed and its HTTPS address is entered in app Settings.
-- The APK does not contain model weights. This avoids a large download inside the app, but means the chat requires an internet connection to the deployed server.
-- This is an initial integration scaffold, not a trained FireMind foundation model. Fire 1 currently points at the Qwen2.5-Coder-0.5B GGUF file supplied in the Hugging Face repository.
+- The APK does not contain model weights. This avoids a large model download to each phone, but the chat needs internet access to the inference server.
+- This is an initial integration scaffold, not a newly trained foundation model. Fire 1 currently points at the Qwen2.5-Coder-0.5B GGUF file supplied in the Hugging Face repository.
+- **No cloud inference server is currently deployed.** The app cannot generate real model answers until an eligible host is provisioned, the GGUF is downloaded, and the server passes its health check.
 
 ## Android APK
 
-Open the `android/` directory in Android Studio, or let GitHub Actions build a debug APK after pushing changes. The workflow artifact is named `FireMind-debug-apk`.
+Open the `android/` directory in Android Studio, or download the `FireMind-debug-apk` artifact from GitHub Actions.
 
-In the app, open Settings and enter the deployed API base URL, for example `https://your-server.example`. Enter an API key only if the gateway has `FIREMIND_API_KEY` configured. The key stays in app memory for the current process; it is not embedded in the APK.
+In the app, open Settings and enter the deployed HTTPS endpoint and the generated API key. The key stays in app memory for the current process; it is not embedded in the APK or persisted to shared preferences.
 
-## Start the inference stack (self-hosted test)
+## Recommended free deployment
 
-Requirements: Docker Engine and Docker Compose, plus a machine with enough memory for the GGUF model and inference context.
+The current tested target is Oracle Cloud Always Free Ampere A1, up to 2 OCPUs and 12 GB RAM. This is limited capacity, not unlimited hosting or guaranteed uptime. Idle instances can be reclaimed. Account registration includes identity verification and payment-card details; an adult account holder must review the terms and verify that the VM is Always Free.
+
+See `infra/oracle/README.md` for the one-time setup and `infra/oracle/cloud-init.yaml` for the bootstrap script.
+
+## Local/self-hosted test
+
+Requirements: Docker Engine and Docker Compose, plus a machine with enough RAM for the GGUF model and inference context.
 
 1. Copy `.env.example` to `.env`.
-2. Set a long random `FIREMIND_API_KEY` in `.env` before exposing the gateway to a network.
-3. Review `MODEL_URL` in `docker-compose.yml`; it must point to the exact GGUF file in your Hugging Face repository.
+2. Set a long random `FIREMIND_API_KEY` in `.env`.
+3. Ensure `MODEL_URL` points to the exact public GGUF file, or set `HF_TOKEN` in the private server-side `.env` if access is restricted.
 4. Run `docker compose up --build`.
-5. The gateway listens on port 8000. Put it behind HTTPS before using it over the public internet.
 
-The stack uses a separate `llama.cpp` container for model inference and a FastAPI gateway for authentication and health checks. The model weights are downloaded to a Docker volume, not to the Android device.
-
-## Configuration
-
-- `MODEL_URL`: direct Hugging Face resolve URL for the GGUF file.
-- `MODEL_PATH`: model file path inside the shared Docker volume.
-- `FIREMIND_API_KEY`: optional locally, but set it to a strong secret before public exposure.
-- `LLAMA_SERVER_URL`: internal URL of the llama.cpp container.
-- `FIREMIND_ALLOWED_ORIGINS`: CORS allowlist for browser clients.
+The gateway binds to `127.0.0.1:8000` so it is not directly exposed publicly. Put it behind a trusted HTTPS reverse proxy.
 
 ## Important limitations
 
-- The Qwen2.5-Coder 0.5B model is a small coding-focused model, not a ChatGPT-scale general model. Its answer quality and reasoning are limited.
-- The 45-filter / 6-model FireMind Security Core discussed in the project plan is **not implemented in this scaffold**. Do not describe the app as having that safety system until it has actually been built and tested.
-- This repository does not include a cloud hosting subscription or allocated compute. Hugging Face model storage alone does not run inference.
+- Qwen2.5-Coder 0.5B is a small coding-focused model, not a ChatGPT-scale general model. Its answer quality and reasoning are limited.
+- The 45-filter / 6-model FireMind Security Core discussed in the project plan is **not implemented** in this scaffold.
+- Hugging Face model storage alone does not run inference.
 - The first prototype does not implement accounts, cloud chat history, file uploads, image/video generation, or admin analytics.
 
 ## Project layout
 
 - `android/`: Android app source.
 - `backend/`: FastAPI gateway.
-- `docker-compose.yml`: local/self-hosted inference stack.
+- `docker-compose.yml`: model download, llama.cpp and gateway.
+- `infra/oracle/`: Oracle Always Free bootstrap, HTTPS and setup docs.
 - `.github/workflows/android.yml`: debug APK build.
