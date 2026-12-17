@@ -34,7 +34,8 @@ def derive_install_hash(install_id: str | None, pepper: str) -> str:
         raise ValueError("A valid installation ID is required") from exc
     if parsed.version != 4 or str(parsed) != install_id.lower():
         raise ValueError("A valid version-4 installation ID is required")
-    if not isinstance(pepper, str) or len(pepper) < 32:
+    if (not isinstance(pepper, str) or len(pepper) < 32
+            or pepper.lower().startswith(("replace_", "replace-", "change_me", "changeme"))):
         raise RuntimeError("Usage identity secret is not configured")
     return hmac.new(pepper.encode("utf-8"), parsed.bytes, hashlib.sha256).hexdigest()
 

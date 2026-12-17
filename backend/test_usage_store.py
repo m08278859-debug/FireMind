@@ -35,6 +35,8 @@ class UsageStoreTests(unittest.TestCase):
             derive_install_hash("00000000-0000-0000-0000-000000000000", PEPPER)
         with self.assertRaises(RuntimeError):
             derive_install_hash(INSTALL_ID, "short")
+        with self.assertRaises(RuntimeError):
+            derive_install_hash(INSTALL_ID, "replace_with_unique_random_64_char_secret_not_this_text")
 
     def test_reservations_persist_and_enforce_exact_deep_reasoning_limit(self):
         for _ in range(45):
