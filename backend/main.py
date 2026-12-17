@@ -11,6 +11,10 @@ from security_core import inspect_user_text
 
 LLAMA_SERVER_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
 FIREMIND_API_KEY = os.getenv("FIREMIND_API_KEY", "").strip()
+FIREMIND_ENV = os.getenv("FIREMIND_ENV", "development").strip().lower()
+# Deliberate release gate: this remains false until the complete security core,
+# privacy review, and deployment audit are actually implemented and verified.
+PUBLIC_INFERENCE_APPROVED = False
 _PLACEHOLDER_KEYS = {
     "",
     "replace-this-with-a-long-random-secret",
@@ -143,6 +147,12 @@ async def chat_completions(
     authorization: str | None = Header(default=None),
 ) -> JSONResponse:
     require_auth(authorization)
+
+    if FIREMIND_ENV == "production" and not PUBLIC_INFERENCE_APPROVED:
+        raise HTTPException(
+            status_code=503,
+            detail="Public inference is disabled until the security core and legal/security review are complete",
+        )
 
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type != "application/json":
