@@ -541,7 +541,7 @@ async def p2p_register_worker(
     if not FIREMIND_P2P_ENROLLMENT_TOKEN or len(FIREMIND_P2P_ENROLLMENT_TOKEN) < 32:
         raise HTTPException(status_code=503, detail="P2P worker enrollment is not configured")
     if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="One-time enrollment token is required")
+        raise HTTPException(status_code=401, detail="Worker enrollment token is required")
     candidate = authorization[7:].strip()
     if not enrollment_token_matches(candidate, FIREMIND_P2P_ENROLLMENT_TOKEN):
         raise HTTPException(status_code=401, detail="Enrollment token is invalid")
