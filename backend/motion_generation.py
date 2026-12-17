@@ -71,7 +71,7 @@ def split_motion_segments(prompt: str) -> list[str]:
     """Split Kimodo's period-delimited sequential-action prompt into segments."""
     segments = [
         item.strip().strip(" ;")
-        for item in re.split(r"(?<=[.!?])\\s+", prompt.strip())
+        for item in re.split(r"(?<=[.!?])\s+", prompt.strip())
         if item.strip().strip(" ;")
     ]
     if not segments or len(segments) > 10:
