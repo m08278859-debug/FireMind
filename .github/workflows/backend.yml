@@ -2,7 +2,7 @@ name: FireMind backend checks
 
 on:
   push:
-    branches: [main, feature/firemind-cloud-animation-suite]
+    branches: [main, feature/firemind-cloud-animation-suite, feature/firemind-p2p-animation-workers]
   pull_request:
     branches: [main, feature/firemind-animation-studio-only]
   workflow_dispatch:
