@@ -13,7 +13,8 @@ Fire 1 remains the universal text/coding assistant. FireMotion is a separate ani
 ### Kimodo text-to-motion
 - Provider model: \`sprited/kimodo\` on Replicate.
 - Pinned version: \`17111248e89aa145d768cc1e5f7baae228f69d854b996b860becfee287379545\`.
-- Exports: GLB and BVH.
+- Exports: GLB and BVH. The FireMind adapter exports joint animation without the default bone/joint stand-in, making it more suitable for retargeting to a real rig.
+- Supports period-separated sequential action segments; FireMotion apportions the requested total clip duration across them.
 - Generates skeletal motion, not a fully modeled/textured character or finished film.
 
 ### Uthana Diffusion v2 (optional, paid)
