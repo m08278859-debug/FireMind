@@ -44,22 +44,17 @@ This feature creates still images only. It is not a video model, motion model, 3
 - The runtime is built into FireMind's ARM64 JNI library; it runs locally on the phone.
 
 
-## Cloud FireMotion model
+## FireMotion P2P motion model
 
-- Model deployment: `sprited/kimodo` on Replicate, pinned to version `17111248e89aa145d768cc1e5f7baae228f69d854b996b860becfee287379545`.
-- Model family: NVIDIA Kimodo.
-- Deployment status: unofficial community deployment; it is not operated by NVIDIA.
-- Output formats exposed by FireMind: GLB and BVH.
-- No Kimodo weights are bundled into or downloaded by the Android app. Generation runs on the hosted provider using the server-only `REPLICATE_API_TOKEN`.
-- Follow the upstream Kimodo/NVIDIA Open Model License, Meta Llama 3 and LLM2Vec terms, and the hosting provider's terms. This repository does not redistribute those weights.
-- The model generates skeletal motion data. It does not supply a finished character mesh, production rig retargeting, facial performance, or a finished scene.
-- Provider requests may consume paid credits. The adult project operator must manage provider access and secrets; no provider token is included in this repository.
+- Official implementation: https://github.com/nv-tlabs/kimodo
+- Worker command: `kimodo_gen` from the official NVIDIA Kimodo package.
+- Model selected by the worker: `Kimodo-SOMA-RP-v1.2`.
+- Model family: NVIDIA Kimodo, a kinematic motion diffusion model for human/robot motion.
+- Output used by FireMind P2P v1: BVH (`--bvh --bvh_standard_tpose`).
+- The Kimodo source repository is Apache-2.0. The model checkpoint uses the NVIDIA Open Model license referenced by the official model table; read the model card and the license for the exact checkpoint before use or redistribution.
+- No Kimodo weights are bundled into the Android APK or downloaded to the requesting phone. The official Kimodo runtime downloads/loads weights on the volunteer worker machine.
+- Workers should follow NVIDIA's current installation, memory, model-license, and usage requirements.
+- The P2P app submits a text prompt and receives BVH. It does not claim to generate a complete character, a facial performance, a full scene, or an SFM project.
+- FireMind does not redistribute Kimodo weights.
 
- 
-## Optional cloud motion model
-
-- Model: `uthana/text-to-motion-diffusion-v2`, official Uthana model hosted on Replicate.
-- Output formats: GLB and FBX; rigged biped motion.
-- No model weights are bundled into or downloaded by Android. The model runs remotely through the server-only Replicate token.
-- It is disabled by default via `FIREMOTION_UTHANA_ENABLED=0`; explicit server-operator enablement is required.
-- The model does not generate facial animation or scene physics. See its current model card for license, terms, and provider pricing before enabling; no weights are redistributed by FireMind.
+See `P2P_ARCHITECTURE.md` and `worker/README.md` for current P2P data flow and setup.
