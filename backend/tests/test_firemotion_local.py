@@ -48,11 +48,29 @@ class FireMotionLocalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_scene_plan("A friendly mascot presents a long video.", 3601)
 
-    def test_rejects_empty_or_overlong_prompt(self):
+    def test_rejects_empty_or_overlong_screenplay(self):
         with self.assertRaises(ValueError):
             build_scene_plan(" ", 5)
         with self.assertRaises(ValueError):
-            build_scene_plan("x" * 1601, 5)
+            build_scene_plan("x" * 8001, 5)
+
+    def test_screenplay_creates_unique_shots_dialogue_and_camera_cuts(self):
+        script = """СЦЕНА 1 — Лес
+Герой идёт по тропе.
+Реплика: Где все?
+
+СЦЕНА 2 — Лаборатория
+Герой бежит к двери и удивляется.
+Реплика: Что здесь произошло?"""
+        plan = build_scene_plan(script, 20)
+        self.assertEqual(plan["schema"], "firemotion.storyboard.v2")
+        self.assertEqual(plan["shot_count"], 2)
+        self.assertEqual(plan["shots"][0]["environment"], "forest")
+        self.assertEqual(plan["shots"][1]["environment"], "lab")
+        self.assertEqual(plan["shots"][0]["action"], "walk")
+        self.assertEqual(plan["shots"][1]["action"], "run")
+        self.assertEqual(plan["shots"][0]["caption"], "Где все?")
+        self.assertNotEqual(plan["shots"][0]["camera"], plan["shots"][1]["camera"])
 
     def test_unknown_content_falls_back_to_restricted_safe_templates(self):
         plan = build_scene_plan("Make a beautiful professional intro.", 4)
@@ -87,6 +105,13 @@ class FireMotionLocalTests(unittest.TestCase):
         self.assertIn("blink_envelope", _BLENDER_SCRIPT)
         self.assertIn("Animated mouth", _BLENDER_SCRIPT)
         self.assertIn("mouth.keyframe_insert", _BLENDER_SCRIPT)
+
+    def test_blender_scene_has_scripted_cameras_environments_and_subtitles(self):
+        self.assertIn("timeline_markers.new", _BLENDER_SCRIPT)
+        self.assertIn("camera_presets", _BLENDER_SCRIPT)
+        self.assertIn("environment_objects", _BLENDER_SCRIPT)
+        self.assertIn("Dialogue subtitle", _BLENDER_SCRIPT)
+        self.assertIn('elif action == "jump"', _BLENDER_SCRIPT)
 
     def test_mp4_validator_rejects_non_media(self):
         with tempfile.TemporaryDirectory() as directory:
