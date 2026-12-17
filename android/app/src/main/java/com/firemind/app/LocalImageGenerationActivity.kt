@@ -4,6 +4,7 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -52,14 +53,16 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 private const val MODEL_ID_KEY = "dreamshaper_download_id"
 private const val TAESD_ID_KEY = "taesd_download_id"
+private const val MODEL_COMPLETE_KEY = "dreamshaper_download_complete"
 private const val MODEL_FILE_NAME = "DreamShaper8_LCM_q4_0.gguf"
 private const val TAESD_FILE_NAME = "taesd_decoder.safetensors"
-private const val MODEL_MIN_BYTES = 1_500_000_000L
+private const val MODEL_MIN_BYTES = 1_600_000_000L
 private const val TAESD_MIN_BYTES = 4_000_000L
 private const val MODEL_URL =
     "https://huggingface.co/haven-ai-companion/dreamshaper8-lcm-gguf/resolve/main/DreamShaper8_LCM_q4_0.gguf"
@@ -125,6 +128,8 @@ class LocalImageGenerationActivity : ComponentActivity() {
                     clearDownloadIds = {
                         prefs.edit().remove(MODEL_ID_KEY).remove(TAESD_ID_KEY).apply()
                     },
+                    onModelDownloadCompleted = ::markModelDownloadCompleted,
+                    validateDownloadedFiles = ::validModelFiles,
                     onOpenModelPage = {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(MODEL_PAGE)))
                     },
@@ -135,9 +140,41 @@ class LocalImageGenerationActivity : ComponentActivity() {
         }
     }
 
-    private fun validModelFiles(): Boolean =
-        modelFile.isFile && modelFile.length() >= MODEL_MIN_BYTES &&
-        taesdFile.isFile && taesdFile.length() >= TAESD_MIN_BYTES
+    private fun modelFileMarkedComplete(): Boolean {
+        val prefs = getSharedPreferences("firemind-animation", Context.MODE_PRIVATE)
+        return prefs.getBoolean(MODEL_COMPLETE_KEY, false) &&
+            modelFile.isFile && modelFile.length() >= MODEL_MIN_BYTES
+    }
+
+    private fun validTaesdDecoder(): Boolean {
+        if (!taesdFile.isFile || taesdFile.length() < TAESD_MIN_BYTES) return false
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            taesdFile.inputStream().buffered().use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            val actual = digest.digest().joinToString("") { byte ->
+                "%02x".format(byte.toInt() and 0xFF)
+            }
+            actual == TAESD_SHA256
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun markModelDownloadCompleted(): Boolean {
+        val complete = modelFile.isFile && modelFile.length() >= MODEL_MIN_BYTES
+        getSharedPreferences("firemind-animation", Context.MODE_PRIVATE)
+            .edit().putBoolean(MODEL_COMPLETE_KEY, complete).apply()
+        return complete
+    }
+
+    private fun validModelFiles(): Boolean = modelFileMarkedComplete() && validTaesdDecoder()
 
     private fun enqueueDownload(url: String, title: String, fileName: String): Long {
         val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
@@ -151,16 +188,21 @@ class LocalImageGenerationActivity : ComponentActivity() {
     }
 
     private fun startDownloads(): Pair<Long, Long> {
-        if (!validModelFiles()) {
+        val modelComplete = modelFileMarkedComplete()
+        if (!modelComplete) {
             if (modelFile.exists()) modelFile.delete()
-            if (taesdFile.exists() && taesdFile.length() < TAESD_MIN_BYTES) taesdFile.delete()
+            getSharedPreferences("firemind-animation", Context.MODE_PRIVATE)
+                .edit().putBoolean(MODEL_COMPLETE_KEY, false).apply()
         }
-        val modelId = if (modelFile.isFile && modelFile.length() >= MODEL_MIN_BYTES) {
+        val taesdComplete = validTaesdDecoder()
+        if (!taesdComplete && taesdFile.exists()) taesdFile.delete()
+
+        val modelId = if (modelComplete) {
             -1L
         } else {
             enqueueDownload(MODEL_URL, "FireMind — DreamShaper 8 LCM", MODEL_FILE_NAME)
         }
-        val taesdId = if (taesdFile.isFile && taesdFile.length() >= TAESD_MIN_BYTES) {
+        val taesdId = if (taesdComplete) {
             -1L
         } else {
             enqueueDownload(TAESD_URL, "FireMind — TAESD decoder", TAESD_FILE_NAME)
@@ -257,6 +299,8 @@ private fun LocalImageGenerationScreen(
     queryDownload: (Long) -> DownloadSnapshot,
     startDownloads: () -> Pair<Long, Long>,
     clearDownloadIds: () -> Unit,
+    onModelDownloadCompleted: () -> Boolean,
+    validateDownloadedFiles: () -> Boolean,
     onOpenModelPage: () -> Unit,
     onGenerate: suspend (String) -> ByteArray,
     onSave: (ByteArray) -> Unit
@@ -283,6 +327,18 @@ private fun LocalImageGenerationScreen(
             val taesd = withContext(Dispatchers.IO) { queryDownload(taesdId) }
             if (!model.found || !taesd.found) {
                 status = "Загрузку не удалось найти. Нажми «Скачать модели» ещё раз."
+                clearDownloadIds()
+                modelId = -1L
+                taesdId = -1L
+                break
+            }
+
+            if (model.status == DownloadManager.STATUS_SUCCESSFUL && modelId > 0L &&
+                !onModelDownloadCompleted()) {
+                status = "Файл основной модели неполный. Нажми «Скачать модели» ещё раз."
+                clearDownloadIds()
+                modelId = -1L
+                taesdId = -1L
                 break
             }
 
@@ -293,14 +349,21 @@ private fun LocalImageGenerationScreen(
             val failed = listOf(model, taesd).firstOrNull { it.status == DownloadManager.STATUS_FAILED }
             if (failed != null) {
                 status = "Загрузка прервалась (код ${failed.reason}). Проверь Wi-Fi и попробуй снова."
+                clearDownloadIds()
+                modelId = -1L
+                taesdId = -1L
                 break
             }
 
             val done = model.status == DownloadManager.STATUS_SUCCESSFUL &&
                 taesd.status == DownloadManager.STATUS_SUCCESSFUL
             if (done) {
-                modelReady = true
-                status = "Файлы загружены. Теперь можно генерировать изображения без интернета."
+                modelReady = validateDownloadedFiles()
+                status = if (modelReady) {
+                    "Файлы загружены и проверены. Теперь можно генерировать изображения без интернета."
+                } else {
+                    "Проверка файлов не пройдена. Нажми «Скачать модели» ещё раз."
+                }
                 clearDownloadIds()
                 modelId = -1L
                 taesdId = -1L
