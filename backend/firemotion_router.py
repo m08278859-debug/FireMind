@@ -60,11 +60,17 @@ def firemotion_catalog_status() -> dict[str, Any]:
     }
 
 
-def resolve_firemotion_engine(output_format: str) -> str:
+def resolve_firemotion_engine(output_format: str, duration_seconds: float = 4.0) -> str:
     """Resolve FireMotion's internal engine from the requested deliverable."""
     if not isinstance(output_format, str):
         raise ValueError("Output format must be a string")
     output_format = output_format.strip().lower()
+    try:
+        duration = float(duration_seconds)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Duration must be a number") from exc
+    if not 0.2 <= duration <= 30.0:
+        raise ValueError("Duration must be between 0.2 and 30 seconds")
     status = firemotion_catalog_status()
 
     if output_format == "mp4":
@@ -78,6 +84,8 @@ def resolve_firemotion_engine(output_format: str) -> str:
         raise FireMotionRouteUnavailable("The FireMotion BVH engine is not configured")
 
     if output_format == "fbx":
+        if duration > 9.0:
+            raise FireMotionRouteUnavailable("The Uthana FBX engine supports clips up to 9 seconds")
         if status["engines"]["uthana"]["auto_selectable"]:
             return "uthana-3d"
         raise FireMotionRouteUnavailable(
@@ -85,11 +93,14 @@ def resolve_firemotion_engine(output_format: str) -> str:
         )
 
     if output_format == "glb":
-        # Uthana is preferred only after explicit paid auto-routing approval.
-        if status["engines"]["uthana"]["auto_selectable"]:
+        # Uthana is preferred only after explicit paid auto-routing approval
+        # and only when the requested clip fits its 9-second limit.
+        if status["engines"]["uthana"]["auto_selectable"] and duration <= 9.0:
             return "uthana-3d"
         if status["engines"]["kimodo"]["auto_selectable"]:
             return "kimodo-3d"
+        if status["engines"]["uthana"]["auto_selectable"]:
+            raise FireMotionRouteUnavailable("Uthana supports clips up to 9 seconds; shorten the requested duration")
         raise FireMotionRouteUnavailable("No approved 3D motion engine is configured")
 
     raise ValueError("FireMotion supports GLB, BVH, FBX (paid opt-in), or MP4 output")
