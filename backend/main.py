@@ -522,7 +522,7 @@ async def animation_models(
         ],
         "tools": {
             "blockbench": "bundled_editor",
-            "blender": "imports_glb_and_bvh",
+            "blender": "imports_glb_bvh_and_fbx",
             "source_filmmaker": "not_yet_supported",
         },
         "release_gate_open": gate_open,
