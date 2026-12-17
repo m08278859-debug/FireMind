@@ -74,8 +74,10 @@ class P2PMeshTests(unittest.TestCase):
                 """
             )
 
-        peers = p2p_mesh.online_workers()
-        self.assertEqual(peers["count"], 0)
+        # Opening the mesh triggers the schema upgrader without running old-job cleanup.
+        with p2p_mesh._connect() as conn:
+            pass
+        self.assertEqual(p2p_mesh.online_workers()["count"], 0)
 
         with p2p_mesh._connect() as conn:
             worker = conn.execute(
