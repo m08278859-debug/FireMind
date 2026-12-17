@@ -90,7 +90,7 @@ class GatewaySecurityTests(unittest.TestCase):
         models = response.json()["data"]
         self.assertEqual(models[0]["id"], "fire-1")
 
-    def test_selected_model_is_routed_to_its_configured_worker(self):
+    def test_fire_one_routes_only_to_the_local_compose_worker(self):
         captured = {}
 
         class FakeResponse:
@@ -123,8 +123,8 @@ class GatewaySecurityTests(unittest.TestCase):
             model_id="fire-1-secondary",
             display_name="Fire 1 secondary",
             provider="llama.cpp",
-            base_url="https://worker.example",
-            upstream_model="worker-model",
+            base_url="http://llama:8080",
+            upstream_model="fire-1",
             health_path=None,
         )
         with (
@@ -140,8 +140,8 @@ class GatewaySecurityTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(captured["url"], "https://worker.example/v1/chat/completions")
-        self.assertEqual(captured["payload"]["model"], "worker-model")
+        self.assertEqual(captured["url"], "http://llama:8080/v1/chat/completions")
+        self.assertEqual(captured["payload"]["model"], "fire-1")
         self.assertEqual(response.json()["model"], "fire-1-secondary")
 
     def test_unknown_model_id_is_rejected(self):
