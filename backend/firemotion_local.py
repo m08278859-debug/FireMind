@@ -39,6 +39,8 @@ _ACTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("activate", re.compile(r"\b(activate|activates|press|presses|pull|pulls|switch on)\b|активирует|нажимает|нажал|включает|дёргает рычаг", re.I)),
     ("inspect", re.compile(r"\b(inspect|inspects|examines|study|studies)\b|изучает|рассматривает|осматривает|проверяет", re.I)),
     ("climb", re.compile(r"\b(climb|climbs|climbing)\b|лезет|взбирается|карабкается", re.I)),
+    ("fall", re.compile(r"\b(fall|falls|falling|trip|stumble)\b|падает|упал|спотывается|оступается", re.I)),
+    ("sneak", re.compile(r"\b(sneak|sneaks|sneaking|tiptoe)\b|крад[её]тся|подкрадывается", re.I)),
     ("hide", re.compile(r"\b(hide|hides|hiding|crouch|crouches)\b|прячется|скрывается|приседает", re.I)),
     ("sit", re.compile(r"\b(sit|sits|sitting)\b|садится|сел|сидит", re.I)),
     ("wave", re.compile(r"\b(wave|waves|waving|hello|greet|greeting)\b|привет|машет|помах|здорова", re.I)),
@@ -710,6 +712,17 @@ for shot in shots:
     shot_camera.data.dof.aperture_fstop = 5.6 if shot.get("camera") in {"close", "over_shoulder"} else 8.0
     shot_camera.keyframe_insert(data_path="location", frame=start_frame)
     move = shot.get("camera_move", "push_in")
+    shot_action = shot.get("action", "present")
+    track_span = 0.29 if shot_action in {"walk", "run", "sneak", "climb"} else 0.0
+    jump_focus_lift = 0.18 if shot_action == "jump" else 0.0
+    shot_focus.location = (focus_x - track_span, 0.0, 1.48)
+    shot_focus.keyframe_insert(data_path="location", frame=start_frame)
+    if jump_focus_lift:
+        middle_frame = max(start_frame, (start_frame + end_frame) // 2)
+        shot_focus.location = (focus_x, 0.0, 1.48 + jump_focus_lift)
+        shot_focus.keyframe_insert(data_path="location", frame=middle_frame)
+    shot_focus.location = (focus_x + track_span, 0.0, 1.48)
+    shot_focus.keyframe_insert(data_path="location", frame=end_frame)
     end_x = camera_location[0] * 0.97
     end_y = camera_location[1] + 0.28
     end_z = camera_location[2] + 0.06
@@ -814,16 +827,23 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
         "dance": 2.4, "present": 3.0, "nod": 2.0, "turn": 4.0,
         "clap": 1.4, "point": 2.2, "react": 1.8, "look": 2.6,
         "open": 2.2, "collect": 1.3, "activate": 1.8, "inspect": 2.3,
-        "climb": 1.1, "hide": 2.0, "sit": 3.2,
+        "climb": 1.1, "hide": 2.0, "sit": 3.2, "fall": 1.4, "sneak": 2.2,
     }.get(action, 3.0)
     phase = (segment_time / cycle_seconds) * math.tau
     bounce = 0.035 * math.sin(phase * 2.0)
+    jump_duration = max(0.7, min(segment_duration, 1.15))
+    jump_progress = min(1.0, segment_time / jump_duration)
     if action == "jump":
-        bounce += 0.42 * max(0.0, math.sin(phase))
+        # One readable anticipation-to-landing arc; it does not loop into repeated hops.
+        bounce += 0.62 * 4.0 * jump_progress * (1.0 - jump_progress)
     travel_progress = min(1.0, max(0.0, segment_time / max(0.1, segment_duration)))
-    travel_x = (travel_progress - 0.5) * (0.58 if action in ("walk", "run") else 0.24 if action == "climb" else 0.0)
-    crouch = -0.22 if action in ("hide", "sit", "collect") else 0.0
+    travel_x = (travel_progress - 0.5) * (0.58 if action in ("walk", "run") else 0.24 if action == "climb" else 0.22 if action == "sneak" else 0.0)
+    crouch = -0.22 if action in ("hide", "sneak", "sit", "collect") else -0.28 if action == "fall" else 0.0
     root.location = (travel_x, 0, bounce + crouch)
+    root.rotation_euler = (0.0, 0.0, 0.0)
+    if action == "fall":
+        fall_progress = min(1.0, segment_time / max(0.5, min(segment_duration, 1.0)))
+        root.rotation_euler = (0.18 * fall_progress, 0.0, 0.62 * fall_progress)
     spine.rotation_euler = (0.025 * math.sin(phase), 0, 0.035 * math.sin(phase))
     head.rotation_euler = (0.025 * math.sin(phase * 1.3), 0, 0.025 * math.sin(phase * 0.7))
 
@@ -847,13 +867,15 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
         arm_r.rotation_euler = (0.0, -0.25 + 0.28 * math.sin(phase * 2.0), -0.2)
         fore_l.rotation_euler = (0.0, 0.1 * math.sin(phase * 2.0), 0.18)
         fore_r.rotation_euler = (0.0, -0.1 * math.sin(phase * 2.0), -0.18)
-    elif action in ("walk", "run"):
-        arm_swing = 0.18 if action == "walk" else 0.34
-        forearm_swing = 0.06 if action == "walk" else 0.14
+    elif action in ("walk", "run", "sneak"):
+        arm_swing = 0.18 if action == "walk" else 0.34 if action == "run" else 0.08
+        forearm_swing = 0.06 if action == "walk" else 0.14 if action == "run" else 0.025
         arm_l.rotation_euler = (0.0, arm_swing * math.sin(phase * 2.0), 0.05)
         arm_r.rotation_euler = (0.0, -arm_swing * math.sin(phase * 2.0), -0.05)
         fore_l.rotation_euler = (0.0, 0.0, forearm_swing * max(0.0, math.sin(phase * 2.0)))
         fore_r.rotation_euler = (0.0, 0.0, -forearm_swing * max(0.0, -math.sin(phase * 2.0)))
+        if action == "sneak":
+            spine.rotation_euler = (0.08, 0, 0.0)
     elif action == "nod":
         head.rotation_euler = (0.12 * math.sin(phase * 2.0), 0, 0)
     elif action == "turn":
@@ -865,8 +887,14 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
         fore_l.rotation_euler = (0.0, 0, -0.35 - 0.18 * abs(math.sin(phase * 2)))
         fore_r.rotation_euler = (0.0, 0, 0.35 + 0.18 * abs(math.sin(phase * 2)))
     elif action == "jump":
-        arm_l.rotation_euler = (0.0, -0.48, 0.18)
-        arm_r.rotation_euler = (0.0, -0.48, -0.18)
+        anticipation = max(0.0, 1.0 - min(1.0, segment_time / 0.22))
+        arm_l.rotation_euler = (0.0, -0.48 - 0.10 * anticipation, 0.18)
+        arm_r.rotation_euler = (0.0, -0.48 - 0.10 * anticipation, -0.18)
+    elif action == "fall":
+        arm_l.rotation_euler = (0.0, -0.58, 0.42)
+        arm_r.rotation_euler = (0.0, -0.52, -0.44)
+        fore_l.rotation_euler = (0.0, 0.0, 0.18)
+        fore_r.rotation_euler = (0.0, 0.0, -0.18)
     elif action == "point":
         arm_r.rotation_euler = (0.0, -0.32, -0.18)
         fore_r.rotation_euler = (0.0, 0.0, 0.72 + 0.08 * math.sin(phase))
@@ -908,14 +936,22 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
     blink_envelope = max(0.0, 1.0 - abs(blink_phase - FPS * 1.5) / 2.0)
     expression = shot.get("expression", "neutral")
     for eye_obj in eye_objects:
-        expression_scale = 1.22 if expression == "surprised" else (1.08 if expression == "happy" else 1.0)
+        expression_scale = 1.22 if expression == "surprised" else (1.08 if expression == "happy" else 0.96 if expression in {"worried", "sad"} else 1.0)
         eye_obj.scale.z = expression_scale * max(0.10, 1.0 - 0.90 * blink_envelope)
         eye_obj.keyframe_insert(data_path="scale", frame=frame)
     for brow_obj in brow_objects:
-        brow_obj.scale.z = 1.45 if expression == "surprised" else (1.18 if expression == "focused" else 1.0)
+        brow_obj.scale.z = (
+            1.45 if expression == "surprised"
+            else 1.18 if expression == "focused"
+            else 0.78 if expression == "sad"
+            else 1.22 if expression == "worried"
+            else 1.0
+        )
+        brow_obj.rotation_euler.y = 0.12 if expression == "worried" else (-0.08 if expression == "sad" else 0.0)
         brow_obj.keyframe_insert(data_path="scale", frame=frame)
+        brow_obj.keyframe_insert(data_path="rotation_euler", frame=frame)
     if shot.get("caption") or action in ("present", "nod"):
-        mouth.scale.z = (1.35 if expression == "surprised" else 1.0) * (
+        mouth.scale.z = (1.35 if expression == "surprised" else 0.82 if expression in {"worried", "sad"} else 1.0) * (
             0.25 + 1.05 * (0.5 + 0.5 * math.sin(phase * 5.0))
         )
     else:
@@ -924,6 +960,8 @@ for frame in sorted(set(range(1, scene.frame_end + 1, 3)) | {scene.frame_end}):
 
     for pose_bone in (root, spine, head, arm_l, arm_r, fore_l, fore_r, leg_l, leg_r):
         pose_bone.keyframe_insert(data_path="location" if pose_bone.name == "root" else "rotation_euler", frame=frame)
+        if pose_bone.name == "root":
+            pose_bone.keyframe_insert(data_path="rotation_euler", frame=frame)
 
 # Add a second original character for dialogue-driven two-person scenes.
 # The clone reuses the vetted rig/action, but has its own mesh data, materials and placement.
