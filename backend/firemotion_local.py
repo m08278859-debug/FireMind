@@ -397,7 +397,10 @@ if hasattr(scene, "eevee"):
     except Exception:
         pass
 scene.world.color = (0.018, 0.025, 0.055)
-scene.view_settings.view_transform = "AgX" if "AgX" in bpy.types.Scene.view_settings.bl_rna.properties["view_transform"].enum_items.keys() else scene.view_settings.view_transform
+try:
+    scene.view_settings.view_transform = "AgX"
+except Exception:
+    pass
 
 # Subtle compositor glow on neon elements.
 scene.use_nodes = True
@@ -582,9 +585,10 @@ def render_firemotion(prompt: str, *, duration_seconds: float, output_format: st
             blend_path = work / "firemotion_scene.blend"
             config_path.write_text(json.dumps(plan), encoding="utf-8")
             script_path.write_text(_BLENDER_SCRIPT, encoding="utf-8")
+            output_base = work / "animation"
             command = [
                 blender, "--background", "--factory-startup", "--python",
-                str(script_path), "--", str(config_path), str(mp4_path), str(blend_path),
+                str(script_path), "--", str(config_path), str(output_base), str(blend_path),
             ]
             rendered = _run(command, timeout=600)
             if rendered.returncode != 0:
