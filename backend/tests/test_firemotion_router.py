@@ -44,6 +44,21 @@ class FireMotionRouterTests(unittest.TestCase):
     def test_video_format_routes_to_video_renderer(self):
         self.assertEqual(resolve_firemotion_engine("mp4"), "wan-video")
 
+    def test_long_glb_clip_falls_back_to_kimodo_instead_of_truncating(self):
+        with patch.dict(os.environ, {
+            "FIREMOTION_UTHANA_ENABLED": "1",
+            "FIREMOTION_AUTO_USE_PAID": "1",
+        }):
+            self.assertEqual(resolve_firemotion_engine("glb", duration_seconds=10), "kimodo-3d")
+
+    def test_fbx_duration_limit_is_enforced(self):
+        with patch.dict(os.environ, {
+            "FIREMOTION_UTHANA_ENABLED": "1",
+            "FIREMOTION_AUTO_USE_PAID": "1",
+        }):
+            with self.assertRaises(FireMotionRouteUnavailable):
+                resolve_firemotion_engine("fbx", duration_seconds=10)
+
     def test_unknown_format_is_rejected(self):
         with self.assertRaises(ValueError):
             resolve_firemotion_engine("exe")
