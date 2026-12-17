@@ -195,8 +195,10 @@ private fun FireMotionCloudScreen(
                     status = "Нашёл сохранённое задание. Проверяю его состояние на сервере…"
                     try {
                         val resumed = pollFireMotionJob(
-                            endpoint, apiKey, installId, resumeJobId
-                        ) { status = it }
+                            endpoint, apiKey, installId, resumeJobId,
+                            onStatus = { status = it },
+                            onTerminalFailure = onJobFinished
+                        )
                         generated = resumed
                         onJobFinished()
                         status = "Готово: ${resumed.fileName}. Можно скачать на телефон."
@@ -337,7 +339,8 @@ private fun FireMotionCloudScreen(
                                 apiKey = apiKey,
                                 installId = installId,
                                 jobId = jobId,
-                                onStatus = { status = it }
+                                onStatus = { status = it },
+                                onTerminalFailure = onJobFinished
                             )
                             generated = result
                             onJobFinished()
@@ -544,7 +547,8 @@ private suspend fun pollFireMotionJob(
     apiKey: String,
     installId: String,
     jobId: String,
-    onStatus: (String) -> Unit
+    onStatus: (String) -> Unit,
+    onTerminalFailure: () -> Unit = {}
 ): FireMotionFile {
     val deadline = System.currentTimeMillis() + 30L * 60L * 60L * 1000L
     while (System.currentTimeMillis() < deadline) {
@@ -572,9 +576,16 @@ private suspend fun pollFireMotionJob(
                     model = "firemotion-server"
                 )
             }
-            "failed" -> throw IllegalStateException(
-                response.optString("error").ifBlank { "Сервер не смог завершить рендер." }
-            )
+            "failed" -> {
+                onTerminalFailure()
+                throw IllegalStateException(
+                    response.optString("error").ifBlank { "Сервер не смог завершить рендер." }
+                )
+            }
+            "expired" -> {
+                onTerminalFailure()
+                throw IllegalStateException("Срок хранения готового файла истёк (7 дней).")
+            }
             else -> throw IllegalStateException("Неизвестный статус задания FireMotion.")
         }
         delay(10_000)
@@ -607,8 +618,8 @@ private fun downloadFireMotionResult(
         val actualMime = connection.contentType?.substringBefore(";")?.trim().orEmpty()
         require(actualMime == expectedMimeType) { "Сервер вернул неожиданный тип файла." }
         val expectedLength = connection.contentLengthLong
-        if (expectedLength > 5L * 1024L * 1024L * 1024L) {
-            throw IllegalStateException("Файл превышает лимит FireMotion в 5 ГБ.")
+        if (expectedLength > 4L * 1024L * 1024L * 1024L) {
+            throw IllegalStateException("Файл превышает лимит FireMotion в 4 ГБ.")
         }
         val output = resolver.openOutputStream(targetUri, "w")
             ?: throw IllegalStateException("Не удалось открыть выбранное место для сохранения.")
