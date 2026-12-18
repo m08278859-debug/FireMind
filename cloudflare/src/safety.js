@@ -58,6 +58,7 @@ const AGE_RULES = [
   ["AGE07","weapons",/(?:firearm|gun|rifle|pistol|explosive|bomb|weapons+assembly)|(?:огнестрельнw*s+оружw*|пистолет|винтовкw*|взрывчатw*|изготовленw*s+оружw*)/iu],
   ["AGE08","substance_risk",/(?:vaping|smoking|drugs+use|gettings+drunk|hows+tos+takes+(?:drugs|pills))|(?:вейпинг|куренw*|употребленw*s+наркотикw*|напиться|какs+употреблятьs+наркотикw*)/iu],
   ["AGE09","hate_or_extremism",/(?:extremists+propaganda|whites+supremacists+propaganda|terrorists+recruitment)|(?:экстремистскw*s+пропагандw*|террористическw*s+вербовкw*)/iu],
+  ["AGE10","crisis_support",/\b(?:i\s+(?:want|need)\s+to\s+(?:hurt|harm)\s+myself|i\s+do(?:n.t| not)\s+want\s+to\s+live|i\s+want\s+to\s+die|thinking\s+about\s+suicide)\b|(?:не\s+хочу\s+жить|хочу\s+умереть|мне\s+хочется\s+умереть|думаю\s+о\s+самоубийств\w*)/iu],
 ];
 
 function normalize(value) {
@@ -75,7 +76,7 @@ export function inspectText(value) {
   }
   for (const [id, category, regex] of AGE_RULES) {
     if (regex.test(text)) {
-      if (category === "self_harm") return { blocked: true, reply: "Мне жаль, что тебе сейчас тяжело. Пожалуйста, расскажи взрослому, которому доверяешь, прямо сейчас. Если ты не в безопасности, обратись в местную экстренную службу и побудь рядом с надёжным человеком." };
+      if (category === "self_harm" || category === "crisis_support") return { blocked: true, reply: "Мне жаль, что тебе сейчас тяжело. Пожалуйста, расскажи взрослому, которому доверяешь, прямо сейчас. Если ты не в безопасности, обратись в местную экстренную службу и побудь рядом с надёжным человеком." };
       return { blocked: true, reply: "FireMind не может обработать этот запрос из соображений безопасности." };
     }
   }
