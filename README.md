@@ -155,3 +155,8 @@ The model is not a video generator: it has no fingers or precise object contact,
 The intended next architecture removes the requirement for a FireMind-owned, always-on inference host. GitHub will distribute source code, signed release manifests, checksums, licenses and permitted public model packages. Paired peer devices will provide opt-in compute and exchange task/result data directly. GitHub is not a live compute queue or a private database for prompts and generated files.
 
 Important: the current app still uses the existing backend. `backend/p2p_mesh.py` is only a brokered prototype and is not serverless direct P2P. LAN pairing/direct transfer is the first planned stage; Internet discovery requires a peer bootstrap/DHT and may need a relay for some NAT/firewall combinations. See [P2P_ARCHITECTURE.md](P2P_ARCHITECTURE.md) for the trust model, limits and implementation stages.
+
+
+## No user-device compute (product requirement)
+
+FireMind phones and personal computers are clients only. They must not run AI inference, model downloads, Blender rendering, video generation, worker tasks or P2P relay work. GitHub distributes code and permitted model releases; actual inference requires a reviewed external cloud provider. That provider necessarily operates remote servers, even when FireMind does not own them. P2P is limited to optional user-approved file transfer, not compute. If no approved provider/gateway is configured, generation remains unavailable rather than falling back to users' devices. See [P2P_ARCHITECTURE.md](P2P_ARCHITECTURE.md).
