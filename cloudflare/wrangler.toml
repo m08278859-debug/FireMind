@@ -1,0 +1,13 @@
+name = "firemind-cloud"
+main = "src/index.js"
+compatibility_date = "2026-12-17"
+workers_dev = true
+
+[ai]
+binding = "AI"
+
+# These approximate per-install limits are a first abuse-control layer, not a strict global quota.
+[[ratelimits]]
+name = "CHAT_LIMITER"
+namespace_id = "724901"
+simple = { limit = 10, period = 60 }

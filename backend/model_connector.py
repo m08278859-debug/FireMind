@@ -1,7 +1,7 @@
-"""Allowlisted model routing for local llama.cpp and OpenAI-compatible providers.
+"""Local-only model routing for Fire 1.
 
-Routes are operator-controlled configuration, never supplied by an app request.
-The client can choose only an ID exposed by GET /v1/models.
+Only the self-hosted llama.cpp service is accepted. Remote hosted inference
+providers and provider API keys are deliberately disabled.
 """
 from __future__ import annotations
 
@@ -15,9 +15,6 @@ from urllib.parse import urlsplit
 
 
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
-_ENV_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
-
-
 @dataclass(frozen=True)
 class ModelRoute:
     model_id: str
@@ -25,17 +22,11 @@ class ModelRoute:
     provider: str
     base_url: str
     upstream_model: str
-    api_key_env: str = ""
     health_path: str | None = "/health"
 
     def headers(self) -> dict[str, str]:
-        result = {"Content-Type": "application/json"}
-        if self.api_key_env:
-            token = os.getenv(self.api_key_env, "").strip()
-            if not token:
-                raise RuntimeError("The selected model provider is not configured")
-            result["Authorization"] = f"Bearer {token}"
-        return result
+        # The local llama.cpp worker uses no provider API token.
+        return {"Content-Type": "application/json"}
 
 
 class ModelRegistry:
@@ -52,12 +43,20 @@ class ModelRegistry:
         if not config_path.exists():
             # Backward-compatible fallback for deployments that have not yet
             # mounted the model registry file.
+            fallback_url = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/")
+            parsed = urlsplit(fallback_url)
+            if (
+                parsed.scheme != "http"
+                or parsed.hostname not in {"localhost", "127.0.0.1", "::1", "llama"}
+                or parsed.username or parsed.password or parsed.query or parsed.fragment
+            ):
+                raise ValueError("Fallback Fire 1 worker must be local; remote inference is disabled")
             return cls(
                 [ModelRoute(
                     model_id="fire-1",
                     display_name="Fire 1",
                     provider="llama.cpp",
-                    base_url=os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8080").rstrip("/"),
+                    base_url=fallback_url,
                     upstream_model="fire-1",
                 )],
                 "fire-1",
@@ -81,7 +80,6 @@ class ModelRegistry:
             provider = item.get("provider", "openai-compatible")
             base_url = item.get("base_url")
             upstream_model = item.get("upstream_model", model_id)
-            api_key_env = item.get("api_key_env", "")
             health_path = item.get("health_path", "/health")
 
             if not isinstance(model_id, str) or not _ID_RE.fullmatch(model_id):
@@ -91,12 +89,10 @@ class ModelRegistry:
             seen_ids.add(model_id)
             if not isinstance(display_name, str) or not display_name.strip() or len(display_name) > 80:
                 raise ValueError("Model display_name must contain 1 to 80 characters")
-            if not isinstance(provider, str) or not provider.strip() or len(provider) > 40:
-                raise ValueError("Model provider is invalid")
+            if provider != "llama.cpp":
+                raise ValueError("Only the self-hosted llama.cpp Fire 1 worker is supported; remote inference providers are disabled")
             if not isinstance(upstream_model, str) or not upstream_model.strip() or len(upstream_model) > 200:
                 raise ValueError("Model upstream_model is invalid")
-            if not isinstance(api_key_env, str) or (api_key_env and not _ENV_RE.fullmatch(api_key_env)):
-                raise ValueError("Model api_key_env must be an environment variable name")
             if health_path is not None and (
                 not isinstance(health_path, str) or not health_path.startswith("/") or "://" in health_path
             ):
@@ -109,12 +105,10 @@ class ModelRegistry:
                 raise ValueError("Model base_url must be an absolute HTTP(S) URL")
             if parsed.username or parsed.password or parsed.query or parsed.fragment:
                 raise ValueError("Model base_url cannot contain credentials, query, or fragment")
-            # Plain HTTP is permitted only for local/private service-to-service
-            # traffic. Public model providers must use HTTPS.
-            if parsed.scheme == "http" and parsed.hostname not in {
-                "localhost", "127.0.0.1", "::1", "llama", "host.docker.internal"
-            } and not parsed.hostname.endswith(".internal"):
-                raise ValueError("Remote model providers must use HTTPS")
+            # Fire 1 runs only in the same FireMind Docker Compose stack.
+            # No remote or secondary-device compute workers are accepted.
+            if parsed.scheme != "http" or parsed.hostname not in {"localhost", "127.0.0.1", "::1", "llama"}:
+                raise ValueError("Fire 1 must use the local llama.cpp container; remote workers are disabled")
 
             routes.append(ModelRoute(
                 model_id=model_id,
@@ -122,7 +116,6 @@ class ModelRegistry:
                 provider=provider.strip(),
                 base_url=base_url.rstrip("/"),
                 upstream_model=upstream_model.strip(),
-                api_key_env=api_key_env,
                 health_path=health_path,
             ))
 
@@ -148,7 +141,6 @@ class ModelRegistry:
                 "provider": route.provider,
             }
             for route in self._routes.values()
-            if not route.api_key_env or os.getenv(route.api_key_env, "").strip()
         ]
 
 

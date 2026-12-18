@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -25,50 +24,37 @@ class AnimationHubActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
-                AnimationHubScreen(
-                    onOpenImageGenerator = {
-                        startActivity(Intent(this, LocalImageGenerationActivity::class.java))
-                    },
-                    onOpenMotionGenerator = {
-                        startActivity(Intent(this, MotionGenerationActivity::class.java))
-                    },
-                    onOpenBlockbench = {
-                        startActivity(Intent(this, AnimationActivity::class.java))
-                    }
-                )
+                AnimationHubScreen {
+                    startActivity(Intent(this, AnimationActivity::class.java))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun AnimationHubScreen(
-    onOpenImageGenerator: () -> Unit,
-    onOpenMotionGenerator: () -> Unit,
-    onOpenBlockbench: () -> Unit
-) {
+private fun AnimationHubScreen(onOpenBlockbench: () -> Unit) {
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF090D16)) {
         Column(
             modifier = Modifier.fillMaxSize().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("FIREMIND ANIMATION", color = Color.White, fontSize = 22.sp)
+            Text("FIREMIND • CREATIVE STUDIO", color = Color(0xFF48D9CB), fontSize = 11.sp)
+            Text("Animation Studio", color = Color.White, fontSize = 25.sp)
             Text(
-                "Локальная студия. После установки моделей генерация изображений работает без интернета.",
+                "В текущем бесплатном облачном режиме AI-вычисления выполняются удалённо, а телефон остаётся клиентом. Облачный провайдер пока не предоставляет подключённый FireMotion-рендер видео и 3D-анимации. Поэтому генерация роликов временно выключена.",
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
-            Button(onClick = onOpenImageGenerator, modifier = Modifier.fillMaxWidth()) {
-                Text("AI — создать персонажа, фон или текстуру")
-            }
-            Button(onClick = onOpenMotionGenerator, modifier = Modifier.fillMaxWidth()) {
-                Text("FireMotion — отдельная модель генерации движений")
-            }
+            Text(
+                "Blockbench работает как редактор моделей. Он не запускает нейросеть и не требует скачивания AI-весов. Редактирование и просмотр проектов выполняются самим приложением.",
+                color = Color(0xFFADB8CA), fontSize = 12.sp
+            )
             OutlinedButton(onClick = onOpenBlockbench, modifier = Modifier.fillMaxWidth()) {
                 Text("Открыть Blockbench — 3D-редактор")
             }
             Text(
-                "DreamShaper создаёт изображения и текстурные заготовки. FireMotion создаёт движения человеческого скелета по тексту. Blockbench позволяет редактировать 3D-модель и импортировать движения.",
-                color = Color(0xFFADB8CA), fontSize = 12.sp
+                "Чтобы вернуть облачную генерацию анимации, понадобится отдельный провайдер text-to-video или удалённый Blender-рендер. Бесплатная квота чата не покрывает эти вычисления.",
+                color = Color(0xFFADB8CA), fontSize = 11.sp
             )
         }
     }

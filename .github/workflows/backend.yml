@@ -1,0 +1,76 @@
+name: FireMind backend checks
+
+on:
+  push:
+    branches: [main, feature/firemind-cloud-animation-suite]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Keep only the newest validation for a Git ref; superseded jobs on that ref
+# are cancelled so an older render or APK build cannot hold the queue.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Blender and ffmpeg for the real renderer smoke test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender ffmpeg fonts-dejavu-core libgl1-mesa-dri libegl1 build-essential curl
+
+      - name: Build the pinned SprongMotion CPU runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/SegerEnd/sprongmotion-runtime.git "$RUNNER_TEMP/sprongmotion-runtime"
+          git -C "$RUNNER_TEMP/sprongmotion-runtime" fetch --depth 1 origin e11fe9ae04cefdf964345670eea0427e4d0049a3
+          git -C "$RUNNER_TEMP/sprongmotion-runtime" checkout --detach e11fe9ae04cefdf964345670eea0427e4d0049a3
+          make -C "$RUNNER_TEMP/sprongmotion-runtime" lib
+          cc -std=c11 -O2 -Wall -Wextra -Werror \
+            -I"$RUNNER_TEMP/sprongmotion-runtime/include" \
+            backend/sprongmotion_runner.c \
+            "$RUNNER_TEMP/sprongmotion-runtime/build/libsprongmotion.a" \
+            -pthread -lm -o "$RUNNER_TEMP/sprongmotion-runner"
+          output=$("$RUNNER_TEMP/sprongmotion-runner" 2>&1 || true)
+          grep -q '^usage:' <<< "$output"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Install backend dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Compile Python sources
+        run: python -m compileall -q backend
+      - name: Run backend unit tests including SprongMotion, Blender and Blockbench integration
+        working-directory: backend
+        env:
+          FIREMIND_RUN_BLENDER_INTEGRATION: "1"
+          FIREMIND_MODEL_DIR: ${{ runner.temp }}/firemotion-models
+          FIREMIND_SPRONGMOTION_THREADS: "4"
+        run: |
+          python -m unittest discover -s tests -v
+          python -m unittest test_model_connector test_media_generation test_gateway -v
+
+      - name: Build the backend image and run real SprongMotion CPU inference inside Docker
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --pull -t firemind-backend:ci ./backend
+          mkdir -p "$RUNNER_TEMP/firemotion-models" "$RUNNER_TEMP/firemotion-docker-smoke"
+          docker run --rm \
+            -e FIREMIND_MODEL_DIR=/data/firemotion/models \
+            -v "$RUNNER_TEMP/firemotion-models:/data/firemotion/models" \
+            -v "$RUNNER_TEMP/firemotion-docker-smoke:/tmp/firemotion-docker-smoke" \
+            firemind-backend:ci \
+            python -c 'from pathlib import Path; import shutil; from sprongmotion import prepare_motion_bvh; assert shutil.which("blender"); assert shutil.which("ffprobe"); result = prepare_motion_bvh({"story_seed": 7, "shots": [{"action": "wave", "duration_seconds": 2.0}]}, Path("/tmp/firemotion-docker-smoke")); assert result and result["engine"] == "SprongMotion-14M"; print("Docker image: Blender + ffprobe + real SprongMotion CPU inference OK")'

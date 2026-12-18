@@ -12,6 +12,7 @@ FEATURE_LIMITS = {
     "deep_reasoning": 45,
     "image_generation": 59,
     "video_generation": 59,
+    "animation_generation": 20,
 }
 
 class QuotaExceeded(Exception):

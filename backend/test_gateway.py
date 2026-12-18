@@ -58,6 +58,43 @@ class GatewaySecurityTests(unittest.TestCase):
             response = self.client.get("/v1/models")
         self.assertEqual(response.status_code, 401)
 
+    def test_animation_catalog_reports_server_motion_and_native_blockbench_export(self):
+        motion_status = {
+            "name": "SprongMotion-14M",
+            "engine": "CPU text-to-motion",
+            "model_cached_on_server": False,
+            "model_downloads_to_phone": False,
+            "model_download_on_first_use": True,
+            "notes": "22-joint body motion; no fingers or exact object contact.",
+        }
+        catalog = {
+            "configured": True,
+            "outputs": ["mp4", "project-zip"],
+            "engines": {"blender_local": {"configured": True}},
+        }
+        with (
+            patch("main.FIREMIND_API_KEY", VALID_KEY),
+            patch("main.FIREMIND_ENV", "development"),
+            patch("main.sprongmotion_model_status", return_value=motion_status),
+            patch("main.firemotion_catalog_status", return_value=catalog),
+            patch("main.firemotion_constrained_output_available", return_value=True),
+        ):
+            response = self.client.get(
+                "/v1/animation/models",
+                headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
+            )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        firemotion = body["data"][0]
+        self.assertIn("Blockbench (.bbmodel)", firemotion["targets"])
+        self.assertFalse(firemotion["models_download_to_phone"])
+        self.assertFalse(firemotion["motion_model"]["model_downloads_to_phone"])
+        self.assertTrue(firemotion["motion_model"]["model_download_on_first_use"])
+        self.assertEqual(
+            body["tools"]["blockbench"],
+            "native_animated_bbmodel_export_plus_offline_asset_editor",
+        )
+
     def test_usage_endpoint_returns_installation_quotas_without_exposing_id(self):
         with patch("main.FIREMIND_API_KEY", VALID_KEY):
             response = self.client.get(
@@ -90,7 +127,7 @@ class GatewaySecurityTests(unittest.TestCase):
         models = response.json()["data"]
         self.assertEqual(models[0]["id"], "fire-1")
 
-    def test_selected_model_is_routed_to_its_configured_worker(self):
+    def test_fire_one_routes_only_to_the_local_compose_worker(self):
         captured = {}
 
         class FakeResponse:
@@ -123,8 +160,8 @@ class GatewaySecurityTests(unittest.TestCase):
             model_id="fire-1-secondary",
             display_name="Fire 1 secondary",
             provider="llama.cpp",
-            base_url="https://worker.example",
-            upstream_model="worker-model",
+            base_url="http://llama:8080",
+            upstream_model="fire-1",
             health_path=None,
         )
         with (
@@ -140,8 +177,8 @@ class GatewaySecurityTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(captured["url"], "https://worker.example/v1/chat/completions")
-        self.assertEqual(captured["payload"]["model"], "worker-model")
+        self.assertEqual(captured["url"], "http://llama:8080/v1/chat/completions")
+        self.assertEqual(captured["payload"]["model"], "fire-1")
         self.assertEqual(response.json()["model"], "fire-1-secondary")
 
     def test_unknown_model_id_is_rejected(self):
@@ -223,7 +260,7 @@ class GatewaySecurityTests(unittest.TestCase):
         self.assertEqual(body["firemind"]["category"], "medical")
 
 
-    def test_image_generation_uses_provider_and_consumes_only_image_quota(self):
+    def test_image_generation_fails_closed_without_visual_review(self):
         with (
             patch("main.FIREMIND_API_KEY", VALID_KEY),
             patch("main.FIREMIND_ENV", "development"),
@@ -231,22 +268,17 @@ class GatewaySecurityTests(unittest.TestCase):
                 "image": {"configured": True, "model": "test/image", "provider": "fal-ai"},
                 "video": {"configured": True, "model": "test/video", "provider": "fal-ai"},
             }),
-            patch("main.run_image_generation", return_value=b"PNG-FAKE-IMAGE"),
+            patch("main.run_image_generation") as image_call,
         ):
             response = self.client.post(
                 "/v1/generations/image",
                 headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
                 json={"prompt": "A peaceful mountain landscape at sunrise"},
             )
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(body["type"], "image")
-        self.assertEqual(body["mime_type"], "image/png")
-        self.assertEqual(body["quota"]["used"], 1)
-        self.assertEqual(body["quota"]["remaining"], 58)
-        self.assertEqual(body["storage"], "not_persisted_by_gateway")
+        self.assertEqual(response.status_code, 503)
+        image_call.assert_not_called()
 
-    def test_video_generation_uses_provider_and_consumes_only_video_quota(self):
+    def test_video_generation_fails_closed_without_visual_review(self):
         with (
             patch("main.FIREMIND_API_KEY", VALID_KEY),
             patch("main.FIREMIND_ENV", "development"),
@@ -254,19 +286,15 @@ class GatewaySecurityTests(unittest.TestCase):
                 "image": {"configured": True, "model": "test/image", "provider": "fal-ai"},
                 "video": {"configured": True, "model": "test/video", "provider": "fal-ai"},
             }),
-            patch("main.run_video_generation", return_value=b"FAKE-MP4"),
+            patch("main.run_video_generation") as video_call,
         ):
             response = self.client.post(
                 "/v1/generations/video",
                 headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
                 json={"prompt": "A red balloon floating slowly through a bright blue sky"},
             )
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(body["type"], "video")
-        self.assertEqual(body["mime_type"], "video/mp4")
-        self.assertEqual(body["quota"]["used"], 1)
-        self.assertEqual(body["quota"]["remaining"], 58)
+        self.assertEqual(response.status_code, 503)
+        video_call.assert_not_called()
 
     def test_media_generation_rejects_unsafe_prompt_before_provider_call(self):
         with (
@@ -294,14 +322,15 @@ class GatewaySecurityTests(unittest.TestCase):
                 "image": {"configured": True, "model": "test/image", "provider": "fal-ai"},
                 "video": {"configured": True, "model": "test/video", "provider": "fal-ai"},
             }),
-            patch("main.run_image_generation", side_effect=RuntimeError("provider down")),
+            patch("main.run_image_generation") as image_call,
         ):
             response = self.client.post(
                 "/v1/generations/image",
                 headers={"Authorization": f"Bearer {VALID_KEY}", **INSTALL_HEADER},
                 json={"prompt": "A simple geometric blue flower"},
             )
-        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.status_code, 503)
+        image_call.assert_not_called()
         with patch("main.FIREMIND_API_KEY", VALID_KEY):
             snapshot = self.client.get(
                 "/v1/usage",

@@ -14,25 +14,6 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "0.2.0"
-
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
-
-        externalNativeBuild {
-            cmake {
-                cppFlags += listOf("-std=c++17", "-fexceptions", "-frtti")
-            }
-        }
-    }
-
-    ndkVersion = "27.2.12479018"
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
-        }
     }
 
     buildFeatures {
