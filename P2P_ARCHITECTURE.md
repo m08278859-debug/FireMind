@@ -1,50 +1,81 @@
-# FireMind — no-device-compute policy
+# FireMind — device microtask policy
 
-> **Binding product decision:** phones, tablets and users' personal computers must not perform AI inference, model execution, video generation, Blender rendering, P2P worker jobs or relay work. The P2P compute design is rejected.
+> **Product decision:** weak phones must never execute AI models or media generation. The only acceptable device-side work is tiny, bounded client/utility work. No device is recruited as an AI worker.
 
-## What runs where
+## What a phone may do
 
-- **Android:** thin client only. It displays the interface, sends a text request and receives the answer. It does not download GGUF/ONNX weights, run llama.cpp, Blender, video models or worker processes. Normal app UI and playback still use a small amount of device CPU/RAM; zero device resources is not technically possible.
-- **Cloudflare Workers AI:** managed remote inference for the first cloud chat prototype. The owner does not rent or administer a VM, but Cloudflare still operates the remote compute servers.
-- **GitHub:** source code, app releases, model metadata, checksums, licenses and public release assets where redistribution is allowed. GitHub is not a model runtime, private chat store, queue or inference server.
-- **P2P:** optional user-approved file transfer only. It must never recruit devices for compute or use a phone as a relay.
+Normal foreground client work only:
+- trim and validate the user's text input (length/format checks);
+- encode/decode a small JSON request;
+- send the request over HTTPS and display the returned text;
+- optionally verify a small public manifest/checksum when the user explicitly requests it.
 
-## Current cloud prototype
+This work is not distributed neural-network computation. It does not make a model run without a remote inference provider.
 
-The `cloudflare/` folder contains a Cloudflare Worker gateway and test suite.
+## What a phone must never do
 
-- Chat model: `@cf/google/gemma-4-26b-a4b-it`.
-- Free Workers AI allocation: 10,000 Neurons/day for the whole Cloudflare account on Workers Free. It is finite and shared; it is not an unlimited per-user quota.
-- Image and video generation are disabled in this prototype. The unrestricted image path remains closed until visual safety review is implemented, and the free Worker model setup does not provide the previous Blender/SprongMotion FireMotion renderer.
-- The Worker requires `FIREMIND_ACCESS_TOKEN` as a Cloudflare secret. The Android app's API-key field sends that access token; the app holds it only in memory. This is a private-test arrangement, not a production multi-user authentication system.
-- The Worker does not log prompts or responses and has a conservative text prefilter. The JavaScript regex port is not certified as exact parity with the Python safety pipeline; tests are required before enabling public use.
+- download, cache, load or execute GGUF/ONNX/other AI model weights;
+- run llama.cpp, inference, training, embeddings or model layers;
+- generate images, audio or video;
+- run Blender, render scenes, transcode media or process large files;
+- run peer-provided scripts, arbitrary code, containers or plugins;
+- become a P2P compute worker, relay, background daemon or always-on service;
+- process another person's prompts or private files as a compute job.
 
-Deployment steps and current limitations are in [cloudflare/README.md](cloudflare/README.md).
+Android continues to use ordinary UI/network CPU and RAM. Claiming zero device use would be false.
 
-## Why P2P cannot be the compute solution
+## Guardrails for any future optional microtask feature
 
-P2P computation means another participant's device runs the model or renderer. That directly violates the no-device-compute requirement, so FireMind must not use it for AI or media generation.
+No peer-task runner is implemented in the current Android app. If deterministic utility microtasks are added later, they must pass every rule below before a task is accepted:
 
-If FireMind refuses both a FireMind-managed server and all end-user compute, remote work must be supplied by an external managed cloud inference provider. A static GitHub repository cannot execute a neural network.
+1. The user explicitly opts in, and the app is in the foreground.
+2. One task at a time; allow only built-in data-only operations (text normalization, JSON validation, small public-manifest checksums). Never execute code received from another device.
+3. Maximum input 256 KiB and maximum output 256 KiB.
+4. Maximum 250 ms wall-clock deadline per task, with cancellation on timeout; no retry loop.
+5. At least 30 seconds between microtasks.
+6. Start only while charging, battery at least 70%, battery saver off, device interactive, battery temperature below 38.0 °C where reported, and Android thermal status is NONE or LIGHT. If a required signal is unavailable or the device becomes warm, reject/cancel the task.
+7. No background execution, wake locks, persistent worker service, large temporary files or network relay.
+8. No personal prompts, chat history, credentials, photos, videos or private documents may be sent to a peer for these tasks.
 
-## GitHub storage boundary
+Android does not provide a reliable hard per-app CPU percentage cap. Therefore FireMind must not promise a fixed percentage such as “5% CPU”; the enforceable controls are tiny bounded inputs, one foreground task, a strict deadline, cooldown and thermal/battery checks.
+
+## Where the heavy work runs
+
+- **Android:** thin client. It prepares the small request, sends it, and displays the result.
+- **Remote inference provider:** runs the actual neural network. The current proposed prototype is Cloudflare Workers AI, but it is not deployed until an operator configures it.
+- **GitHub:** stores source, release metadata, checksums and permitted public assets. It is not an inference server, job queue or private chat store.
+- **P2P:** not used for inference or device compute. A future direct file-transfer feature would be separate and user-approved.
+
+If no remote inference provider is configured, FireMind must show that AI is unavailable. It must not secretly fall back to local models or peer compute.
+
+## Current implementation status
+
+- The Android chat client currently sends chat requests over HTTPS and does not include an AI model runtime.
+- Cloudflare Worker code exists in `cloudflare/`, but requires an operator-owned Cloudflare account and secret and has not been deployed.
+- The Worker currently supports text chat only; image, video and FireMotion generation are disabled in this cloud-only prototype.
+- The Android app does not currently implement a P2P microtask scheduler. The limits above are mandatory acceptance criteria for any future implementation, not a claim that the scheduler already exists.
+- The prior `backend/p2p_mesh.py` is a brokered prototype, not direct peer-to-peer networking, and it is not wired into the Android client.
+
+## Accountless operation limitation
+
+A static GitHub repository cannot execute an AI model. If the project must have no operator account, no external cloud provider, and no device inference, there is nowhere for the neural network to run. Tiny client-side utility tasks cannot replace neural-network inference. FireMind must state this limitation rather than pretend it has unlimited anonymous compute.
+
+## GitHub storage and privacy boundaries
 
 Store only public project materials in GitHub:
 - source and tagged releases;
 - versioned manifests, checksums and license notices;
-- model/runtime files only when their licenses allow redistribution and the release-size constraints are met.
+- model/runtime files only when their licenses allow redistribution and release-size constraints are met.
 
-Never upload private prompts, chat histories, access tokens, or generated personal videos into Git commits, Issues, Actions logs or public Release assets. GitHub Free has per-file, LFS, artifact and bandwidth quotas; storage is not unlimited.
+Never upload private prompts, chat histories, access tokens, or generated personal media into Git commits, Issues, Actions logs or public Release assets.
 
-## Security and privacy requirements
+## Security requirements
 
-1. Do not embed Cloudflare API tokens or shared provider credentials in the APK or repository.
-2. Keep the Worker access token out of GitHub. Create it as a Cloudflare secret and use only for trusted private testing.
-3. Do not publish a shared-token Worker endpoint to many users. The current token is a temporary private-test gate, not per-user identity or a complete anti-abuse system.
-4. Prompts are transmitted to Cloudflare for inference. Review provider terms and privacy controls before sending personal data; do not send passwords, account details or other secrets.
-5. Keep the account on the Free plan if the goal is no charges. Do not enable paid billing or prepaid credits to bypass the daily limit.
-6. If the cloud provider is unavailable or the free allowance is exhausted, show an unavailable/limit message. Never fall back to local AI or peer computation.
-7. Keep FireMotion generation disabled until an appropriate remote video/3D provider and visual safety review are available.
+1. Never embed Cloudflare/provider API tokens or shared credentials in the APK or repository.
+2. Never expose a shared Worker access token as a public multi-user authentication system.
+3. Prompts are sent to the configured cloud provider for inference. Do not send secrets or sensitive personal information.
+4. If the provider is unavailable or its free allowance is exhausted, show an unavailable/limit message. Never fall back to local AI or peer computation.
+5. A responsible adult project operator must review account, privacy and billing settings before deployment. Keep paid billing disabled when targeting a free prototype.
 
 ## Official documentation
 
