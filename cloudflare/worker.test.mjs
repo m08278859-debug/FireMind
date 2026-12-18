@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "./src/index.js";
+import { inspectText, SAFETY_RULES_COUNT } from "./src/safety.js";
 
 const token = "unit-test-secret-that-is-long-enough-123456";
 const env = {
@@ -63,4 +64,14 @@ test("image and video generation are deliberately disabled", async () => {
     const response = await worker.fetch(request(route, { method: "POST", body: { prompt: "test" } }), env);
     assert.equal(response.status, 501);
   }
+});
+
+test("the cloud safety module contains the 45 base rule IDs", () => {
+  assert.equal(SAFETY_RULES_COUNT, 45);
+});
+
+test("crisis statements receive supportive guidance instead of model inference", () => {
+  const result = inspectText("я не хочу жить");
+  assert.equal(result.blocked, true);
+  assert.match(result.reply, /взрослому, которому доверяешь/);
 });
