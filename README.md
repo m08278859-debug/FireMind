@@ -150,13 +150,17 @@ FireMotion can use SprongMotion-14M, a compact Apache-2.0 text-to-motion model. 
 The model is not a video generator: it has no fingers or precise object contact, accepts English motion prompts, and may produce takes requiring cleanup. Blender still builds the set, props, materials, cameras and final MP4. A Project ZIP includes the animated `.blend` project and a static OBJ/MTL character mesh for Blockbench editing.
 
 
-## Serverless P2P direction (planned, not yet implemented)
+## Cloud-only / no-device-compute mode (current direction)
 
-The intended next architecture removes the requirement for a FireMind-owned, always-on inference host. GitHub will distribute source code, signed release manifests, checksums, licenses and permitted public model packages. Paired peer devices will provide opt-in compute and exchange task/result data directly. GitHub is not a live compute queue or a private database for prompts and generated files.
+The product requirement is that user phones and personal computers must not run AI inference, download model weights, perform Blender rendering, generate video or act as P2P workers. Devices are thin clients only. Normal UI, network and playback still require a small amount of device CPU/RAM; the app does not use model-sized memory or local AI compute.
 
-Important: the current app still uses the existing backend. `backend/p2p_mesh.py` is only a brokered prototype and is not serverless direct P2P. LAN pairing/direct transfer is the first planned stage; Internet discovery requires a peer bootstrap/DHT and may need a relay for some NAT/firewall combinations. See [P2P_ARCHITECTURE.md](P2P_ARCHITECTURE.md) for the trust model, limits and implementation stages.
+The first managed remote inference prototype is in [cloudflare/](cloudflare/README.md):
+- Chat is routed to Cloudflare Workers AI using Gemma 4.
+- The phone sends text to a Cloudflare Worker and receives the answer; model execution happens on Cloudflare infrastructure.
+- Cloudflare Workers AI currently includes a finite 10,000-Neuron daily allocation on the Free plan, shared by the Cloudflare account. This is not unlimited capacity.
+- A Cloudflare access secret is required for private testing and must be stored as a Worker secret, never in the APK or GitHub.
+- General image generation and video/FireMotion generation are disabled in this prototype. Do not claim they work until a safe, supported cloud model and review path are implemented.
 
+GitHub is only the source/release/model-metadata store. It is not the inference runtime or private job database. P2P compute is rejected because it would require user devices to perform work; P2P may only be used for optional, user-approved file transfer. If the managed cloud provider is unavailable or its free quota is exhausted, the app must report that service is unavailable rather than compute on user devices.
 
-## No user-device compute (product requirement)
-
-FireMind phones and personal computers are clients only. They must not run AI inference, model downloads, Blender rendering, video generation, worker tasks or P2P relay work. GitHub distributes code and permitted model releases; actual inference requires a reviewed external cloud provider. That provider necessarily operates remote servers, even when FireMind does not own them. P2P is limited to optional user-approved file transfer, not compute. If no approved provider/gateway is configured, generation remains unavailable rather than falling back to users' devices. See [P2P_ARCHITECTURE.md](P2P_ARCHITECTURE.md).
+See [P2P_ARCHITECTURE.md](P2P_ARCHITECTURE.md) for the binding no-device-compute policy and [cloudflare/README.md](cloudflare/README.md) for deployment and limitations.
