@@ -167,7 +167,7 @@ private fun FireMindScreen() {
                     requestFireMindModels(endpoint, apiKey, installId)
                 }
                 if (fetched.isEmpty()) {
-                    modelStatus = "Сервер пока не опубликовал модели"
+                    modelStatus = "Облачный каталог пока не опубликовал модели"
                 } else {
                     availableModels = fetched
                     if (fetched.none { it.id == selectedModel }) {
@@ -269,7 +269,7 @@ private fun FireMindScreen() {
                 messages.add(ChatMessage("assistant", answer))
             } catch (e: Exception) {
                 val reason = e.message?.take(220) ?: "Неизвестная ошибка"
-                messages.add(ChatMessage("assistant", "Не удалось получить ответ от Fire 1. Проверь адрес сервера и подключение.\n\nТехническая информация: $reason"))
+                messages.add(ChatMessage("assistant", "Не удалось получить ответ от Fire 1 Cloud. Проверь URL Worker и подключение.\n\nТехническая информация: $reason"))
             } finally {
                 sending = false
                 usageRefreshTick += 1
@@ -399,34 +399,12 @@ private fun FireMindScreen() {
                     .background(Bg)
                     .padding(horizontal = 12.dp, vertical = 12.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TextButton(
-                        onClick = {
-                            generationKind = "image"
-                            generationPrompt = ""
-                            showGenerationDialog = true
-                        },
-                        enabled = !sending && !generatingMedia
-                    ) {
-                        Text("＋ Изображение · 59", color = Accent, fontSize = 12.sp)
-                    }
-                    TextButton(
-                        onClick = {
-                            generationKind = "video"
-                            generationPrompt = ""
-                            showGenerationDialog = true
-                        },
-                        enabled = !sending && !generatingMedia
-                    ) {
-                        Text("＋ Видео · 59", color = Cyan, fontSize = 12.sp)
-                    }
-                    if (generatingMedia) {
-                        Text("Создание…", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
-                    }
-                }
+                Text(
+                    "Облачный режим сейчас поддерживает текстовый чат. Генерация изображений и видео отключена; телефон не выполняет модельные вычисления.",
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    color = Muted,
+                    fontSize = 10.sp
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -633,7 +611,7 @@ private fun FireMindScreen() {
             onDismissRequest = { showClearHistoryConfirm = false },
             containerColor = Panel,
             title = { Text("Очистить переписку?", color = MainText, fontWeight = FontWeight.Bold) },
-            text = { Text("Все сообщения текущего сеанса будут удалены из памяти приложения. На сервере история чата не хранится самим FireMind API, но журналы хостинга нужно проверять отдельно.", color = Muted) },
+            text = { Text("Все сообщения текущего сеанса будут удалены из памяти приложения. FireMind не сохраняет переписку на своём сервере. Текст отправляется в Cloudflare для обработки; не отправляй личные данные.", color = Muted) },
             confirmButton = {
                 Button(
                     onClick = {
