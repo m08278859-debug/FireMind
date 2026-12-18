@@ -136,3 +136,30 @@ Official references:
 - https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-git-large-file-storage
 - https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases
 - https://docs.github.com/en/actions/reference/limits
+
+
+## Product decision: no user-device compute
+
+**Binding requirement:** Android phones, tablets and users' personal computers must not perform FireMind inference, model execution, video generation, Blender rendering, relay work or background P2P compute. The peer-compute worker design described earlier is superseded as a product direction and must not be enabled by default.
+
+### Required architecture
+
+- User devices are thin clients only: interface, request composition, small metadata, streaming playback.
+- GitHub distributes source, app releases, signed manifests, model metadata, checksums and legally redistributable public model assets. It is not the inference runtime or private job database.
+- Actual AI inference and media rendering must run on infrastructure operated by an external cloud/inference provider.
+- The provider's compute machines are not the user's devices. However, they are still remote servers, even if FireMind does not own or administer them.
+- Private prompts/results must go only to a reviewed provider endpoint under an explicit privacy policy. Do not send private user data to GitHub repositories, Issues, Actions logs or public artifacts.
+- No provider credential may be embedded in the Android APK or committed to GitHub. A secure credential-holding gateway is normally required; that gateway is itself a small server/service. If the project refuses all servers and refuses peer compute, authenticated private remote inference cannot be safely provided.
+- If no approved provider or gateway is configured, the app must clearly show that cloud generation is unavailable. Never silently fall back to on-device or peer compute.
+
+### P2P scope
+
+P2P may be used only for optional direct transfer between devices that the user explicitly pairs (for example, sharing a finished file). It must not be used to recruit devices as workers, execute inference, render video, or relay other users' compute jobs. Default Android background activity is disabled.
+
+### GitHub Actions is not the production inference backend
+
+GitHub Actions runners are temporary workflow machines. GitHub documents a six-hour maximum per GitHub-hosted job; runner instances are created for jobs and decommissioned afterwards. Actions is appropriate for CI, tests, packaging and scheduled maintenance—not an always-available interactive inference API. Do not implement the app's live inference endpoint using Actions workflows.
+
+Official references:
+- https://docs.github.com/en/actions/reference/limits
+- https://docs.github.com/en/actions/reference/runners/github-hosted-runners
