@@ -128,10 +128,10 @@ private fun FireMindScreen() {
     var settingsError by remember { mutableStateOf("") }
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
-    var selectedModel by remember { mutableStateOf(prefs.getString("model", "fire-1") ?: "fire-1") }
-    var availableModels by remember { mutableStateOf(listOf(ModelOption("fire-1", "Fire 1", "llama.cpp"))) }
+    var selectedModel by remember { mutableStateOf(prefs.getString("model", "fire-1-cloud") ?: "fire-1-cloud") }
+    var availableModels by remember { mutableStateOf(listOf(ModelOption("fire-1-cloud", "Fire 1 Cloud · Gemma 4", "Cloudflare Workers AI"))) }
     var modelStatus by remember { mutableStateOf("Список моделей ещё не загружен") }
-    var usageSummary by remember { mutableStateOf("Лимиты: подключи сервер FireMind") }
+    var usageSummary by remember { mutableStateOf("Квота Cloudflare появится после подключения Worker") }
     var usageRefreshTick by remember { mutableStateOf(0) }
     var modelRefreshTick by remember { mutableStateOf(0) }
     var showModelsDialog by remember { mutableStateOf(false) }
@@ -148,7 +148,7 @@ private fun FireMindScreen() {
         mutableStateListOf(
             ChatMessage(
                 "assistant",
-                "Привет! Я FireMind — искусственный интеллект на базе модели Fire 1. Чтобы ответить, приложение отправляет контекст чата на настроенный сервер. Оператор сервера технически может увидеть текст. Не отправляй личные или секретные данные. Настрой HTTPS-адрес сервера в ⚙."
+                "Привет! Я FireMind. Ответы формируются облачной моделью: телефон не скачивает AI-модели и не выполняет их вычисления. Текст переписки отправляется в Cloudflare для обработки. Не отправляй личные и секретные данные. Настрой адрес Worker в ⚙."
             )
         )
     }
@@ -159,7 +159,7 @@ private fun FireMindScreen() {
 
     LaunchedEffect(endpoint, apiKey, modelRefreshTick) {
         if (endpoint.isBlank()) {
-            modelStatus = "Сначала укажи адрес API-сервера"
+            modelStatus = "Сначала укажи адрес Cloudflare Worker"
         } else {
             modelStatus = "Загружаю каталог моделей…"
             try {
@@ -177,21 +177,21 @@ private fun FireMindScreen() {
                     modelStatus = "Доступно моделей: ${fetched.size}"
                 }
             } catch (_: Exception) {
-                modelStatus = "Не удалось загрузить каталог. Проверь сервер и API-ключ."
+                modelStatus = "Не удалось загрузить каталог. Проверь URL Worker и ключ доступа."
             }
         }
     }
 
     LaunchedEffect(endpoint, apiKey, installId, usageRefreshTick) {
         if (endpoint.isBlank()) {
-            usageSummary = "Лимиты появятся после подключения API"
+            usageSummary = "Подключи Cloudflare Worker, чтобы узнать условия бесплатной квоты"
         } else {
             try {
                 usageSummary = withContext(Dispatchers.IO) {
                     requestFireMindUsage(endpoint, apiKey, installId)
                 }
             } catch (_: Exception) {
-                usageSummary = "Лимиты недоступны: проверь подключение сервера"
+                usageSummary = "Облачная квота недоступна: проверь Worker"
             }
         }
     }
@@ -200,7 +200,7 @@ private fun FireMindScreen() {
         val prompt = generationPrompt.trim()
         if (prompt.isEmpty() || generatingMedia) return
         if (endpoint.isBlank()) {
-            mediaStatus = "Сначала настрой HTTPS-адрес сервера FireMind в настройках."
+            mediaStatus = "Сначала настрой HTTPS-адрес Cloudflare Worker в настройках."
             showGenerationDialog = false
             return
         }
@@ -216,7 +216,7 @@ private fun FireMindScreen() {
                 val result = withContext(Dispatchers.IO) {
                     requestFireMindMedia(endpoint, apiKey, installId, kind, prompt)
                 }
-                if (kind == "image" && result.mimeType == "image/png") {
+                if (kind == "image" && result.mimeType.startsWith("image/")) {
                     val bitmap = withContext(Dispatchers.IO) {
                         BitmapFactory.decodeByteArray(result.bytes, 0, result.bytes.size)?.asImageBitmap()
                             ?: throw IllegalStateException("Не удалось открыть изображение.")
@@ -254,7 +254,7 @@ private fun FireMindScreen() {
         messages.add(ChatMessage("user", text))
 
         if (endpoint.isBlank()) {
-            messages.add(ChatMessage("assistant", "Сервер пока не настроен. Открой ⚙ и укажи адрес работающего сервера FireMind."))
+            messages.add(ChatMessage("assistant", "Облачный API ещё не настроен. Открой ⚙ и укажи адрес Cloudflare Worker."))
             return
         }
 
@@ -324,7 +324,7 @@ private fun FireMindScreen() {
                 Box(Modifier.size(7.dp).background(if (endpoint.isNotBlank()) Cyan else Muted, CircleShape))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (endpoint.isNotBlank()) "Адрес сервера задан" else "Сервер не подключён",
+                    if (endpoint.isNotBlank()) "Облачный API подключён" else "Облачный API не подключён",
                     color = Muted,
                     fontSize = 12.sp
                 )
@@ -464,7 +464,7 @@ private fun FireMindScreen() {
                     }
                 }
                 Text(
-                    "Это ИИ. Текст отправляется на выбранный сервер; его оператор может увидеть сообщения. Не отправляй личные и секретные данные.",
+                    "Это ИИ. Ответ формируется в облаке. Телефон не запускает AI-модель. Не отправляй личные и секретные данные.",
                     modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
                     color = Muted,
                     fontSize = 10.sp
@@ -487,7 +487,7 @@ private fun FireMindScreen() {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Опиши, что нужно создать. Запрос отправляется внешнему провайдеру через сервер FireMind; не добавляй личные данные.",
+                        "Опиши, что нужно создать. Текст отправляется в облако Cloudflare для обработки; не добавляй личные данные.",
                         color = Muted,
                         fontSize = 12.sp
                     )
@@ -577,22 +577,22 @@ private fun FireMindScreen() {
             title = { Text("Подключение FireMind API", color = MainText, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Адрес работающего API-сервера. Например: https://firemind.example", color = Muted, fontSize = 12.sp)
+                    Text("Адрес Cloudflare Worker. Например: https://firemind-cloud.example.workers.dev", color = Muted, fontSize = 12.sp)
                     OutlinedTextField(
                         value = draftEndpoint,
                         onValueChange = { draftEndpoint = it },
-                        label = { Text("URL сервера") },
+                        label = { Text("URL Cloudflare Worker") },
                         singleLine = true
                     )
                     OutlinedTextField(
                         value = draftKey,
                         onValueChange = { draftKey = it },
-                        label = { Text("API-ключ (если требуется)") },
+                        label = { Text("Ключ доступа Worker") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation()
                     )
-                    Text("Ключ хранится только в памяти приложения и пропадёт после его закрытия.", color = Muted, fontSize = 11.sp)
-                    Text("После сохранения приложение запросит каталог моделей по /v1/models. Секреты провайдеров должны храниться только на сервере, не в APK.", color = Muted, fontSize = 11.sp)
+                    Text("Введи секрет, созданный владельцем Worker. Он хранится только в памяти приложения и пропадёт после его закрытия.", color = Muted, fontSize = 11.sp)
+                    Text("После сохранения приложение запросит облачный каталог по /v1/models. Не вставляй ключи провайдера или Cloudflare API в приложение.", color = Muted, fontSize = 11.sp)
                     if (settingsError.isNotBlank()) {
                         Text(settingsError, color = Color(0xFFFF8A8A), fontSize = 12.sp)
                     }
@@ -745,8 +745,8 @@ private fun requestFireMindMedia(
         val decoded = Base64.decode(encoded, Base64.DEFAULT)
         val maxOutput = if (kind == "image") 12 * 1024 * 1024 else 22 * 1024 * 1024
         require(decoded.isNotEmpty() && decoded.size <= maxOutput) { "Полученный файл пустой или слишком большой." }
-        val expectedMime = if (kind == "image") "image/png" else "video/mp4"
-        require(mimeType == expectedMime) { "Сервер вернул неожиданный формат файла." }
+        val expectedMime = if (kind == "image") setOf("image/png", "image/jpeg") else setOf("video/mp4")
+        require(mimeType in expectedMime) { "Сервер вернул неожиданный формат файла." }
         return GeneratedMedia(mimeType, decoded)
     } finally {
         connection.disconnect()
@@ -772,7 +772,11 @@ private fun requestFireMindUsage(endpoint: String, apiKey: String, installId: St
             val detail = runCatching { JSONObject(responseText).optString("detail") }.getOrNull()
             throw IllegalStateException(detail?.takeIf { it.isNotBlank() } ?: "HTTP $code")
         }
-        val root = JSONObject(responseText).getJSONObject("features")
+        val usageResponse = JSONObject(responseText)
+        if (usageResponse.optString("provider") == "cloudflare-workers-ai") {
+            return usageResponse.optString("notice", "Облачная квота общая для аккаунта Cloudflare.")
+        }
+        val root = usageResponse.getJSONObject("features")
         fun remaining(feature: String): String {
             val data = root.getJSONObject(feature)
             val state = if (data.optBoolean("enabled")) "доступно" else "не настроено"
