@@ -94,3 +94,45 @@ The current FireMotion route still uses the self-hosted backend, persistent SQLi
 7. **Independent security review:** threat model, malicious-worker tests, dependency review, key revocation, privacy review and teen-safe user experience.
 
 Until the relevant stage is implemented and tested, the Android app must describe it as unavailable. Do not open public inference or claim that P2P is complete.
+
+
+## Strict Android client-only policy
+
+The Android phone is **never a compute worker** in the default FireMind design.
+
+- The app must not download GGUF/ONNX/other AI weights, Blender binaries, model caches, training data or scene asset packs to Android.
+- The app must not start model inference, Blender rendering, background worker tasks or P2P relay services on the phone.
+- The phone advertises no compute capabilities and is never offered a worker lease.
+- The phone stores only the app itself, small settings, peer identity/trust metadata, and small job-status metadata.
+- Model files are fetched by the selected desktop/laptop worker directly from a verified GitHub Release asset (or another explicitly approved public source), then stored on that worker's own disk.
+- Scenario text is sent only to a peer explicitly selected and trusted by the user. It is not uploaded to GitHub.
+- Completed media is transferred directly from the worker to the phone. The app should stream playback and avoid a second full in-memory copy; saving a file is user-initiated. If the user chooses not to save it, the app must remove its temporary transfer file when playback/session ends.
+- Network encryption, protocol framing and playback still need small transient RAM buffers. No app can use literally zero RAM; the requirement is **no model-sized memory, no model storage, no AI/Blender workload and no background compute on the phone**.
+
+### Who supplies compute?
+
+The first worker target is a Windows/Linux/macOS desktop or laptop that the owner explicitly installs and starts. Other suitable desktop peers may join only after explicit approval and self-tests. Android devices are client-only by default and cannot be opted into compute by a remote peer.
+
+If there is no compatible desktop peer online, the app reports "No worker available" and does not fall back to a hosted server, GitHub Actions runner, or phone-side inference.
+
+### No always-on FireMind server: what still has to exist?
+
+LAN discovery can work locally without a FireMind server. Internet-wide peer discovery is harder: devices behind NAT/firewalls often cannot accept direct inbound connections. Hole punching needs coordination/peer discovery, and some networks require a relay. This can be supplied by community-operated bootstrap/relay peers rather than a FireMind-owned server, but it is still network infrastructure and cannot be replaced by a static GitHub file in every case. See the libp2p NAT/hole-punching explanation: https://docs.libp2p.io/concepts/hole-punching/.
+
+A strict no-relay mode can attempt direct connections to already-paired peers or peers on the same LAN. When that fails, it must report that the peer is unreachable instead of silently routing data through a server.
+
+### GitHub storage boundary
+
+GitHub Stores:
+- signed public releases, source code, checksums, model manifests, licenses and small public metadata.
+
+GitHub Does Not Store:
+- user prompts, private chat content, per-user job queues, private peer tokens, generated personal videos, or private task results.
+
+For GitHub Free, regular Git objects above 100 MiB are blocked; Git LFS has plan-specific quotas; GitHub Release assets allow each individual file under 2 GiB and currently document no aggregate release size/bandwidth cap. These are service limits, not an unlimited private object store. Keep models as immutable release assets when the model license allows redistribution, and verify checksums before desktop workers install them. GitHub Actions artifact storage is a separate, small quota and must not be used as long-term model storage.
+
+Official references:
+- https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github
+- https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-git-large-file-storage
+- https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases
+- https://docs.github.com/en/actions/reference/limits
