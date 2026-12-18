@@ -81,7 +81,8 @@ async function chat(request, env, key) {
   if (!(await rateLimit(env.CHAT_LIMITER, key))) {
     return json({ detail: "Слишком много запросов. Попробуй позже." }, 429);
   }
-  const body = await readJson(request);
+  let body;
+  try { body = await readJson(request); } catch (error) { return json({ detail: error.message || "Некорректный запрос." }, 400); }
   if (!body || !Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 40) {
     return json({ detail: "Ожидается массив из 1–40 сообщений." }, 400);
   }
