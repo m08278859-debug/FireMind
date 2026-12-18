@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -23,34 +22,18 @@ import androidx.compose.ui.unit.sp
 class AnimationHubActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val endpoint = intent.getStringExtra(FireMotionCloudActivity.EXTRA_ENDPOINT).orEmpty()
-        val apiKey = intent.getStringExtra(FireMotionCloudActivity.EXTRA_API_KEY).orEmpty()
-        val installId = intent.getStringExtra(FireMotionCloudActivity.EXTRA_INSTALL_ID).orEmpty()
         setContent {
             MaterialTheme {
-                AnimationHubScreen(
-                    onOpenFireMotion = {
-                        startActivity(
-                            Intent(this, FireMotionCloudActivity::class.java)
-                                .putExtra(FireMotionCloudActivity.EXTRA_ENDPOINT, endpoint)
-                                .putExtra(FireMotionCloudActivity.EXTRA_API_KEY, apiKey)
-                                .putExtra(FireMotionCloudActivity.EXTRA_INSTALL_ID, installId)
-                        )
-                    },
-                    onOpenBlockbench = {
-                        startActivity(Intent(this, AnimationActivity::class.java))
-                    }
-                )
+                AnimationHubScreen {
+                    startActivity(Intent(this, AnimationActivity::class.java))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun AnimationHubScreen(
-    onOpenFireMotion: () -> Unit,
-    onOpenBlockbench: () -> Unit
-) {
+private fun AnimationHubScreen(onOpenBlockbench: () -> Unit) {
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF090D16)) {
         Column(
             modifier = Modifier.fillMaxSize().padding(20.dp),
@@ -59,18 +42,19 @@ private fun AnimationHubScreen(
             Text("FIREMIND • CREATIVE STUDIO", color = Color(0xFF48D9CB), fontSize = 11.sp)
             Text("Animation Studio", color = Color.White, fontSize = 25.sp)
             Text(
-                "FireMotion — серверная 3D-студия. SprongMotion создаёт движения на CPU сервера, Blender собирает сцену и рендерит ролик. Веса модели не скачиваются на телефон. Blockbench — отдельный редактор с поддержкой анимированной .bbmodel-модели.",
+                "В текущем бесплатном облачном режиме AI-вычисления выполняются удалённо, а телефон остаётся клиентом. Облачный провайдер пока не предоставляет подключённый FireMotion-рендер видео и 3D-анимации. Поэтому генерация роликов временно выключена.",
                 color = Color(0xFFADB8CA), fontSize = 13.sp
             )
-            Button(onClick = onOpenFireMotion, modifier = Modifier.fillMaxWidth()) {
-                Text("Открыть FireMotion — бесплатная 3D-анимация")
-            }
+            Text(
+                "Blockbench работает как редактор моделей. Он не запускает нейросеть и не требует скачивания AI-весов. Редактирование и просмотр проектов выполняются самим приложением.",
+                color = Color(0xFFADB8CA), fontSize = 12.sp
+            )
             OutlinedButton(onClick = onOpenBlockbench, modifier = Modifier.fillMaxWidth()) {
                 Text("Открыть Blockbench — 3D-редактор")
             }
             Text(
-                "В ZIP входят MP4, полный Blender-проект (.blend), анимированный Blockbench-файл (.bbmodel) с блочной моделью, 11 костями и ключами до 60 секунд, а также статическая OBJ/MTL-копия сетки. SprongMotion генерирует движение тела (22 сустава без пальцев); Blender переносит движение на риг. В Blockbench можно редактировать упрощённую модель и её анимацию, а полный риг, сцена и монтаж остаются в Blender.",
-                color = Color(0xFFADB8CA), fontSize = 12.sp
+                "Чтобы вернуть облачную генерацию анимации, понадобится отдельный провайдер text-to-video или удалённый Blender-рендер. Бесплатная квота чата не покрывает эти вычисления.",
+                color = Color(0xFFADB8CA), fontSize = 11.sp
             )
         }
     }
