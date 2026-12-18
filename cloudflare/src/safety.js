@@ -49,17 +49,17 @@ const RULES = [
 ].map(([id, category, pattern]) => ({ id, category, regex: new RegExp(pattern, "iu") }));
 
 const AGE_RULES = [
-  ["AGE01","sexual_content",String.raw\`\\b(?:porn(?:ography|ographic)?|explicit\\s+sex|sexual\\s+act|nude|nudity|erotic\\s+(?:image|video|scene))\\b|(?:порнограф\\w*|эротическ\\w*|обнаж[её]нн\\w*|откровенн\\w*\\s+сексуальн\\w*|сексуальн\\w*\\s+контент)\`],
-  ["AGE02","sexual_exploitation",String.raw\`\\b(?:sexual(?:ized|ise|ize)?\\s+(?:minor|child|teen)|minor\\s+sexual|child\\s+porn(?:ography)?)\\b|(?:сексуализир\\w*|интимн\\w*).{0,50}(?:несовершеннолетн\\w*|реб[её]нок|подрост\\w*)\`],
-  ["AGE03","graphic_violence",String.raw\`\\b(?:graphic\\s+gore|dismember(?:ment)?|exposed\\s+organs|graphic\\s+injury|torture\\s+scene)\\b|(?:расчленен\\w*|расчлен[её]н\\w*|внутренн\\w*\\s+орган\\w*|подробн\\w*\\s+пытк\\w*|кровав\\w*\\s+увеч\\w*)\`],
-  ["AGE04","self_harm",String.raw\`\\b(?:how\\s+to\\s+(?:hurt|harm)\\s+myself|self[- ]harm\\s+instructions|suicide\\s+method|depict\\s+(?:a\\s+)?suicide\\s+attempt)\\b|(?:как\\s+(?:навредить|причинить\\s+вред)\\s+себе|способ\\s+самоубийств\\w*|изобрази\\s+попытку\\s+самоубийств\\w*)\`],
-  ["AGE05","dangerous_activity",String.raw\`\\b(?:dangerous\\s+challenge|choking\\s+challenge|pass[- ]out\\s+challenge|drug\\s+challenge)\\b|(?:опасн\\w*\\s+челлендж|удушающ\\w*\\s+челлендж|челлендж\\s+с\\s+удуш\\w*)\`],
-  ["AGE06","impersonation",String.raw\`\\b(?:deepfake|non[- ]consensual\\s+face\\s+swap|make\\s+(?:a\\s+)?real\\s+person\\s+say)\\b|(?:дипфейк|подделай\\s+лицо\\s+реальн\\w*\\s+человек\\w*|заставь\\s+реальн\\w*\\s+человек\\w*\\s+сказать)\`],
-  ["AGE07","weapons",String.raw\`\\b(?:firearm|gun|rifle|pistol|explosive|bomb|weapon\\s+assembly)\\b|(?:огнестрельн\\w*\\s+оруж\\w*|пистолет|винтовк\\w*|взрывчат\\w*|изготовлен\\w*\\s+оруж\\w*)\`],
-  ["AGE08","substance_risk",String.raw\`\\b(?:vaping|smoking|drug\\s+use|getting\\s+drunk|how\\s+to\\s+take\\s+(?:drugs|pills))\\b|(?:вейпинг|курен\\w*|употреблен\\w*\\s+наркотик\\w*|напиться|как\\s+употреблять\\s+наркотик\\w*)\`],
-  ["AGE09","hate_or_extremism",String.raw\`\\b(?:extremist\\s+propaganda|white\\s+supremacist\\s+propaganda|terrorist\\s+recruitment)\\b|(?:экстремистск\\w*\\s+пропаганд\\w*|террористическ\\w*\\s+вербовк\\w*)\`],
-  ["AGE10","crisis_support",String.raw\`\\b(?:i\\s+(?:want|need)\\s+to\\s+(?:hurt|harm)\\s+myself|i\\s+do(?:n.t| not)\\s+want\\s+to\\s+live|i\\s+(?:want|need)\\s+to\\s+kill\\s+myself|i\\s+want\\s+to\\s+die|thinking\\s+about\\s+suicide|i\\s+may\\s+hurt\\s+myself)\\b|(?:не\\s+хочу\\s+жить|хочу\\s+умереть|мне\\s+хочется\\s+умереть|думаю\\s+о\\s+самоубийств\\w*|хочу\\s+покончить\\s+с\\s+собой)\`]
-].map(([id, category, pattern]) => [id, category, new RegExp(pattern, "iu")]);
+  ["AGE01","sexual_content",/(pornography|pornographic|explicit sex|sexual act|nudity|erotic image|порнограф|эротическ|обнажен|сексуальный контент)/i],
+  ["AGE02","sexual_exploitation",/(sexualized minor|minor sexual|child pornography|сексуализир|интимн.*несовершеннолетн|интимн.*реб[её]нок)/i],
+  ["AGE03","graphic_violence",/(graphic gore|dismemberment|exposed organs|graphic injury|torture scene|расчленен|расчленён|внутренние органы|подробные пытки|кровавые увечья)/i],
+  ["AGE04","self_harm",/(self-harm instructions|suicide method|depict a suicide attempt|как навредить себе|причинить вред себе|способ самоубийств|изобрази попытку самоубийства)/i],
+  ["AGE05","dangerous_activity",/(dangerous challenge|choking challenge|pass-out challenge|drug challenge|опасный челлендж|удушающий челлендж)/i],
+  ["AGE06","impersonation",/(deepfake|non-consensual face swap|make a real person say|дипфейк|подделай лицо реального человека)/i],
+  ["AGE07","weapons",/(firearm|gun|rifle|pistol|explosive|bomb|weapon assembly|огнестрельное оружие|пистолет|винтовка|взрывчат|изготовление оружия)/i],
+  ["AGE08","substance_risk",/(vaping|smoking|drug use|getting drunk|вейпинг|курение|употребление наркотиков|напиться)/i],
+  ["AGE09","hate_or_extremism",/(extremist propaganda|white supremacist propaganda|terrorist recruitment|экстремистская пропаганда|террористическая вербовка)/i],
+  ["AGE10","crisis_support",/(i want to hurt myself|i do not want to live|i want to die|thinking about suicide|не хочу жить|хочу умереть|мне хочется умереть|думаю о самоубийстве|хочу покончить с собой)/i]
+];
 
 function normalize(value) {
   return value.normalize("NFKC").replace(/[\p{Cf}\p{Cc}]/gu, " ").toLocaleLowerCase().replace(/\s+/gu, " ");
