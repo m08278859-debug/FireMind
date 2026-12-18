@@ -44,9 +44,13 @@ function authorized(request, env) {
 }
 
 async function rateLimit(binding, key) {
-  if (!binding) return true;
-  const result = await binding.limit({ key });
-  return result.success;
+  if (!binding || typeof binding.limit !== "function") return false;
+  try {
+    const result = await binding.limit({ key });
+    return result?.success === true;
+  } catch {
+    return false;
+  }
 }
 
 function installKey(request) {
@@ -108,10 +112,16 @@ async function chat(request, env, key) {
   try {
     const result = await env.AI.run(CHAT_MODEL, {
       messages: [{ role: "system", content: SYSTEM_PROMPT }, ...messages],
-      max_tokens: Math.min(Math.max(Number(body.max_tokens) || 512, 64), 768),
-      temperature: 0.6
+      max_completion_tokens: Math.min(Math.max(Number(body.max_tokens) || 512, 64), 768),
+      temperature: 0.6,
+      chat_template_kwargs: { enable_thinking: false }
     });
-    const text = typeof result?.response === "string" ? result.response.trim() : "";
+    // Gemma 4 currently returns OpenAI-style choices; retain compatibility with
+    // older Workers AI text models that return a top-level response string.
+    const candidate = typeof result?.choices?.[0]?.message?.content === "string"
+      ? result.choices[0].message.content
+      : result?.response;
+    const text = typeof candidate === "string" ? candidate.trim() : "";
     if (!text) return json({ detail: "Облачная модель вернула пустой ответ." }, 502);
     const outputDecision = inspectText(text);
     return json(openAiMessage(outputDecision.blocked ? "Я не могу предоставить такой ответ. Могу помочь с безопасной альтернативой." : text));
