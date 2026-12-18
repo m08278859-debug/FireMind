@@ -94,6 +94,38 @@ private data class ChatMessage(val role: String, val content: String)
 private data class ModelOption(val id: String, val name: String, val provider: String)
 private data class GeneratedMedia(val mimeType: String, val bytes: ByteArray)
 
+private const val MAX_CHAT_MESSAGE_CHARS = 8_000
+private const val MAX_CHAT_HISTORY_MESSAGES = 40
+private const val MAX_CHAT_HISTORY_CHARS = 10_000
+
+/**
+ * Tiny bounded client-side preparation only: retain the newest conversation context
+ * within strict limits before creating the HTTPS request. This is not AI inference.
+ */
+private fun buildBoundedChatHistory(history: List<ChatMessage>): List<ChatMessage> {
+    val newestFirst = ArrayList<ChatMessage>(MAX_CHAT_HISTORY_MESSAGES)
+    var totalChars = 0
+
+    for (message in history.asReversed()) {
+        if (newestFirst.size >= MAX_CHAT_HISTORY_MESSAGES) break
+        val remaining = MAX_CHAT_HISTORY_CHARS - totalChars
+        if (remaining <= 0) break
+
+        val boundedContent = if (message.content.length > remaining) {
+            message.content.takeLast(remaining)
+        } else {
+            message.content
+        }
+        if (boundedContent.isNotEmpty()) {
+            newestFirst.add(ChatMessage(message.role, boundedContent))
+            totalChars += boundedContent.length
+        }
+        if (boundedContent.length < message.content.length) break
+    }
+
+    return newestFirst.asReversed()
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -250,6 +282,10 @@ private fun FireMindScreen() {
     fun sendCurrentMessage() {
         val text = input.trim()
         if (text.isEmpty() || sending) return
+        if (text.length > MAX_CHAT_MESSAGE_CHARS) {
+            messages.add(ChatMessage("assistant", "Сообщение слишком длинное. Максимум — 8 000 символов."))
+            return
+        }
         input = ""
         messages.add(ChatMessage("user", text))
 
@@ -259,7 +295,8 @@ private fun FireMindScreen() {
         }
 
         sending = true
-        val requestHistory = messages.toList()
+        // Only a small, bounded slice of history is prepared and sent to the cloud.
+        val requestHistory = buildBoundedChatHistory(messages.toList())
         val modelForRequest = selectedModel
         scope.launch {
             try {
@@ -400,7 +437,7 @@ private fun FireMindScreen() {
                     .padding(horizontal = 12.dp, vertical = 12.dp)
             ) {
                 Text(
-                    "Облачный режим сейчас поддерживает текстовый чат. Генерация изображений и видео отключена; телефон не выполняет модельные вычисления.",
+                    "Телефон делает только лёгкую подготовку текста и HTTPS-запрос. В запрос отправляется не более 40 последних сообщений и 10 000 символов истории; AI-модель работает удалённо.",
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                     color = Muted,
                     fontSize = 10.sp
@@ -414,7 +451,7 @@ private fun FireMindScreen() {
                 ) {
                     BasicTextField(
                         value = input,
-                        onValueChange = { input = it },
+                        onValueChange = { if (it.length <= MAX_CHAT_MESSAGE_CHARS) input = it },
                         modifier = Modifier.weight(1f).padding(vertical = 10.dp),
                         enabled = !sending,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MainText),
