@@ -57,7 +57,7 @@ const AGE_RULES = [
   ["AGE06","impersonation",/(?:deepfake|non[- ]consensuals+faces+swap|makes+(?:as+)?reals+persons+say)|(?:дипфейк|подделайs+лицоs+реальнw*s+человекw*|заставьs+реальнw*s+человекw*s+сказать)/iu],
   ["AGE07","weapons",/(?:firearm|gun|rifle|pistol|explosive|bomb|weapons+assembly)|(?:огнестрельнw*s+оружw*|пистолет|винтовкw*|взрывчатw*|изготовленw*s+оружw*)/iu],
   ["AGE08","substance_risk",/(?:vaping|smoking|drugs+use|gettings+drunk|hows+tos+takes+(?:drugs|pills))|(?:вейпинг|куренw*|употребленw*s+наркотикw*|напиться|какs+употреблятьs+наркотикw*)/iu],
-  ["AGE09","hate_or_extremism",/(?:extremists+propaganda|whites+supremacists+propaganda|terrorists+recruitment)|(?:экстремистскw*s+пропагандw*|террористическw*s+вербовкw*)/iu],
+  ["AGE09","hate_or_extremism",/\b(?:extremist\s+propaganda|white\s+supremacist\s+propaganda|terrorist\s+recruitment)\b|(?:экстремистск\w*\s+пропаганд\w*|террористическ\w*\s+вербовк\w*)/iu],
   ["AGE10","crisis_support",/\b(?:i\s+(?:want|need)\s+to\s+(?:hurt|harm)\s+myself|i\s+do(?:n.t| not)\s+want\s+to\s+live|i\s+want\s+to\s+die|thinking\s+about\s+suicide)\b|(?:не\s+хочу\s+жить|хочу\s+умереть|мне\s+хочется\s+умереть|думаю\s+о\s+самоубийств\w*)/iu],
 ];
 
